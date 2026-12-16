@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
+  Activity,
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  Clock,
   Copy,
   Key,
   LayoutDashboard,
   Plus,
+  RefreshCw,
   Trash2,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -36,6 +39,31 @@ interface ApiKeyActionResponse {
   message?: string;
 }
 
+interface ApiKeyLogStats {
+  total_requests: number;
+  errors: number;
+  success_rate: number;
+  avg_duration_ms: number;
+}
+
+interface ApiKeyRequestLog {
+  id?: string;
+  endpoint: string;
+  method: string;
+  status_code: number;
+  end_user_id?: string | null;
+  duration_ms?: number | null;
+  created_at?: string;
+  error_detail?: string | null;
+}
+
+interface ApiKeyLogsResponse {
+  status: string;
+  api_key: { id: string; client_name: string };
+  stats: ApiKeyLogStats;
+  logs: ApiKeyRequestLog[];
+}
+
 const RAW_API_URL = import.meta.env.VITE_API_URL || "";
 const API_URL =
   typeof window !== "undefined" && RAW_API_URL.includes("backend")
@@ -53,6 +81,10 @@ export const ApiKeysManager: React.FC = () => {
   const [newlyCreatedKey, setNewlyCreatedKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selectedLogsKey, setSelectedLogsKey] = useState<ApiKey | null>(null);
+  const [logsLoading, setLogsLoading] = useState(false);
+  const [logsStats, setLogsStats] = useState<ApiKeyLogStats | null>(null);
+  const [keyLogs, setKeyLogs] = useState<ApiKeyRequestLog[]>([]);
   const navigate = useNavigate();
 
   const fetchApiKeys = useCallback(async () => {
@@ -124,6 +156,11 @@ export const ApiKeysManager: React.FC = () => {
       });
 
       await fetchApiKeys();
+      if (selectedLogsKey?.id === id) {
+        setSelectedLogsKey(null);
+        setLogsStats(null);
+        setKeyLogs([]);
+      }
     } catch (err: unknown) {
       console.error("Error al revocar la API Key:", err);
       setError(
@@ -131,6 +168,28 @@ export const ApiKeysManager: React.FC = () => {
       );
     } finally {
       setRevokingId(null);
+    }
+  };
+
+  const fetchKeyLogs = async (apiKey: ApiKey) => {
+    try {
+      setSelectedLogsKey(apiKey);
+      setLogsLoading(true);
+      setError(null);
+      const response = await apiFetch<ApiKeyLogsResponse>(
+        `${API_KEYS_BASE}/${apiKey.id}/logs?limit=25`,
+      );
+      setLogsStats(response.stats);
+      setKeyLogs(response.logs ?? []);
+    } catch (err: unknown) {
+      console.error("Error al cargar métricas de API Key:", err);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Error al cargar métricas de latencia",
+      );
+    } finally {
+      setLogsLoading(false);
     }
   };
 
@@ -349,22 +408,33 @@ export const ApiKeysManager: React.FC = () => {
                     </td>
 
                     <td className="p-4 text-right">
-                      {apiKey.is_active && (
+                      <div className="inline-flex items-center justify-end gap-2">
                         <button
                           type="button"
-                          onClick={() => void handleRevoke(apiKey.id)}
-                          disabled={revokingId !== null}
-                          title="Revocar acceso"
-                          className="inline-flex items-center gap-1 rounded-lg p-2 text-sm text-red-600 transition-colors hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950/40 dark:hover:text-red-300"
+                          onClick={() => void fetchKeyLogs(apiKey)}
+                          title="Ver métricas y latencia"
+                          className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
                         >
-                          <Trash2 className="h-4 w-4" />
-                          <span>
-                            {revokingId === apiKey.id
-                              ? "Revocando..."
-                              : "Revocar"}
-                          </span>
+                          <Activity className="h-3.5 w-3.5 text-primary" />
+                          <span>Métricas</span>
                         </button>
-                      )}
+                        {apiKey.is_active && (
+                          <button
+                            type="button"
+                            onClick={() => void handleRevoke(apiKey.id)}
+                            disabled={revokingId !== null}
+                            title="Revocar acceso"
+                            className="inline-flex items-center gap-1 rounded-lg p-2 text-sm text-red-600 transition-colors hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950/40 dark:hover:text-red-300"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                            <span>
+                              {revokingId === apiKey.id
+                                ? "Revocando..."
+                                : "Revocar"}
+                            </span>
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -373,6 +443,122 @@ export const ApiKeysManager: React.FC = () => {
           </table>
         </div>
       </section>
+
+      {selectedLogsKey && (
+        <section className="mt-8 overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/50 p-5">
+            <div>
+              <h3 className="flex items-center gap-2 font-semibold text-foreground">
+                <Clock className="h-4 w-4 text-primary" />
+                Métricas y Tardanza — {selectedLogsKey.client_name}
+              </h3>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Latencia y estado de las últimas peticiones recibidas por la API externa.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void fetchKeyLogs(selectedLogsKey)}
+              disabled={logsLoading}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${logsLoading ? "animate-spin" : ""}`} />
+              Actualizar
+            </button>
+          </div>
+
+          {logsLoading && !logsStats ? (
+            <div className="p-8 text-center text-sm text-muted-foreground">
+              Cargando métricas...
+            </div>
+          ) : (
+            <div className="space-y-5 p-5">
+              {logsStats && (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div className="rounded-lg border border-border bg-background p-3">
+                    <p className="text-xs text-muted-foreground">Total Peticiones</p>
+                    <p className="mt-1 text-xl font-bold">{logsStats.total_requests}</p>
+                  </div>
+                  <div className="rounded-lg border border-border bg-background p-3">
+                    <p className="text-xs text-muted-foreground">Tardanza Promedio</p>
+                    <p className="mt-1 text-xl font-bold text-primary">
+                      {logsStats.avg_duration_ms} ms
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-border bg-background p-3">
+                    <p className="text-xs text-muted-foreground">Tasa de Éxito</p>
+                    <p className="mt-1 text-xl font-bold text-emerald-600 dark:text-emerald-400">
+                      {logsStats.success_rate}%
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-border bg-background p-3">
+                    <p className="text-xs text-muted-foreground">Errores</p>
+                    <p className="mt-1 text-xl font-bold text-red-600 dark:text-red-400">
+                      {logsStats.errors}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="overflow-x-auto rounded-lg border border-border">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border bg-muted/50 text-muted-foreground">
+                      <th className="p-3 font-medium">Fecha</th>
+                      <th className="p-3 font-medium">Endpoint</th>
+                      <th className="p-3 font-medium">Usuario Final</th>
+                      <th className="p-3 font-medium">Estado</th>
+                      <th className="p-3 text-right font-medium">Tardanza</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {keyLogs.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="p-6 text-center text-muted-foreground">
+                          Esta API Key aún no tiene peticiones registradas.
+                        </td>
+                      </tr>
+                    ) : (
+                      keyLogs.map((log, idx) => (
+                        <tr
+                          key={log.id ?? `${log.created_at}-${idx}`}
+                          className="border-b border-border last:border-b-0 hover:bg-muted/30"
+                        >
+                          <td className="whitespace-nowrap p-3 text-muted-foreground">
+                            {log.created_at
+                              ? new Date(log.created_at).toLocaleString()
+                              : "—"}
+                          </td>
+                          <td className="p-3 font-mono">
+                            {log.method} {log.endpoint}
+                          </td>
+                          <td className="p-3 text-muted-foreground">
+                            {log.end_user_id || "—"}
+                          </td>
+                          <td className="p-3">
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                                log.status_code < 400
+                                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                                  : "bg-red-500/10 text-red-600 dark:text-red-400"
+                              }`}
+                            >
+                              {log.status_code}
+                            </span>
+                          </td>
+                          <td className="p-3 text-right font-mono font-semibold">
+                            {log.duration_ms != null ? `${log.duration_ms} ms` : "—"}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 };

@@ -7,6 +7,7 @@ from typing import Optional
 from app.domain.interfaces.llm_provider import ILlmProvider
 from app.domain.interfaces.memory_repository import IMemoryRepository
 from app.domain.interfaces.rag_repository import IRagRepository
+from app.domain.interfaces.external_rag_repository import IExternalRagRepository
 from app.services.documents.document_processing.document_manager import DocumentManager
 from app.security.exceptions import SecurityException
 from app.security.output_guard import get_safety_fallback
@@ -17,12 +18,14 @@ from app.schemas.chat import (
     FeedbackRequest,
 )
 
+# Re-exportamos dependencias y sesiones para retrocompatibilidad
 from app.dependencies.chat_deps import (
     get_llm_provider,
     get_memory_repo,
     get_document_manager,
     get_intent_classifier,
     get_rag_repository,
+    get_external_rag_repository,
     get_campaign_repository,
     resolve_user_access_context,
     resolve_agent_context,
@@ -62,12 +65,13 @@ async def send_message_stream(
     document_manager: DocumentManager = Depends(get_document_manager),
     intent_classifier=Depends(get_intent_classifier),
     rag_repository: IRagRepository | None = Depends(get_rag_repository),
+    external_rag_repository: IExternalRagRepository | None = Depends(get_external_rag_repository),
     campaign_repository=Depends(get_campaign_repository),
 ):
-
     user_id = current_user["id"]
     user_role = current_user.get("role", "default")
     request.user_role = user_role
+    user_auth_header = http_request.headers.get("authorization")
 
     access_context = await resolve_user_access_context(user_id, campaign_repository)
     agent_context = await resolve_agent_context(user_id, campaign_repository)
@@ -91,6 +95,9 @@ async def send_message_stream(
                 access_context=access_context,
                 campaign_context=agent_context,
                 agent_mode=bool(agent_context),
+                external_rag_repository=external_rag_repository,
+                external_rag_auth_token=user_auth_header,
+                audit_channel="chat",
             )
 
             yield await sse_message(
@@ -154,6 +161,22 @@ async def send_message_stream(
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },
+    )
+
+
+@router.post("/upload")
+async def upload_file(
+    file: UploadFile = File(...),
+    session_id: str = Form(None),
+    current_user: dict = Depends(get_current_user),
+    memory_repo: IMemoryRepository = Depends(get_memory_repo),
+    document_manager: DocumentManager = Depends(get_document_manager),
+):
+    from app.services.chat.upload_service import UploadService
+
+    upload_service = UploadService(document_manager, memory_repo)
+    return await upload_service.process_upload(
+        file=file, session_id=session_id, user_id=current_user["id"]
     )
 
 

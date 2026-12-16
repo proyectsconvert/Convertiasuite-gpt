@@ -477,6 +477,7 @@ export default function OliviaAgentWidget({ isStandalone = false }: OliviaWidget
                 <div className="flex items-center gap-1.5">
                   <span className="text-[10px] text-amber-400/80 font-mono">
                     {Math.round(latestSuggestion.confidence * 100)}% certeza
+                    {typeof latestSuggestion.latency_ms === "number" && ` · ${Math.round(latestSuggestion.latency_ms)} ms`}
                   </span>
                   <button
                     type="button"

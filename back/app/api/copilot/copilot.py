@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 import json
 from app.api.copilot.copilot_ws import copilot_ws_manager
 from app.domain.services.suggestion_engine import SuggestionEngine
+from app.services.audio.calls.speech_analytics_service import SpeechAnalyticsService
 
 logger = logging.getLogger("olivia.api.copilot")
 
@@ -65,6 +66,13 @@ async def evaluate_copilot_turn(req: CopilotTurnRequest):
     """Evalúa un turno de llamada en tiempo real y devuelve sugerencia si se dispara alguna señal."""
     t0 = time.perf_counter()
     window = req.text_window or [req.text]
+
+    # Registrar el turno en el buffer de la llamada activa para exportación
+    SpeechAnalyticsService.record_live_turn(
+        call_id=req.call_id,
+        speaker=req.speaker,
+        text=req.text,
+    )
 
     try:
         event = await _engine.evaluate_turn(
@@ -131,4 +139,17 @@ async def copilot_websocket_endpoint(websocket: WebSocket):
     except Exception as e:
         logger.warning(f"[WebSocket Copilot] Desconexión o error: {e}")
         copilot_ws_manager.disconnect(websocket)
+
+
+@router.post("/calls/{call_id}/end")
+async def end_copilot_call(call_id: str):
+    """Finaliza una llamada activa de copiloto, genera su archivo .txt y hace push a Speech Analytics."""
+    result = await SpeechAnalyticsService.finalize_live_call(call_id)
+    return {
+        "status": "call_ended",
+        "call_id": call_id,
+        "pushed_to_speech_analytics": result is not None,
+        "turns_count": len(result.turns) if result else 0,
+    }
+
 

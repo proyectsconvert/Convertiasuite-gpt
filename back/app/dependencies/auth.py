@@ -154,3 +154,51 @@ async def verify_api_key(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Error interno verificando credenciales",
         )
+
+
+async def get_current_user_or_api_key(
+    api_key: str = Depends(api_key_header),
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+) -> dict:
+    """Acepta autenticación por JWT de usuario o por API Key para consumo externo/M2M."""
+    if credentials:
+        try:
+            payload = await asyncio.to_thread(auth_service.decode_token, credentials.credentials)
+            if payload:
+                user = auth_service.get_user_from_token(payload)
+                if user:
+                    return user
+        except Exception:
+            pass
+
+    token = api_key or (credentials.credentials if credentials else None)
+    if token:
+        try:
+            from app.core.config import get_settings
+            cfg = get_settings()
+            if cfg.supabase_service_key and token == cfg.supabase_service_key:
+                return {"id": "service-role", "client_name": "SpeechAnalytics", "role": "service_role"}
+
+            supabase = SupabaseClient().admin
+            res = await asyncio.to_thread(
+                lambda: supabase.table("api_keys")
+                .select("*")
+                .eq("api_key", token)
+                .eq("is_active", True)
+                .execute()
+            )
+            if res.data:
+                client_data = res.data[0]
+                return {
+                    "id": client_data["id"],
+                    "client_name": client_data.get("client_name", "ExternalClient"),
+                    "role": "external_api",
+                }
+        except Exception as e:
+            logger.warning(f"Error verificando API Key o Service Key: {e}")
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Credenciales no válidas. Se requiere Bearer Token o X-API-Key.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )

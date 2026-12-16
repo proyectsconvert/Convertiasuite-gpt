@@ -26,6 +26,7 @@ class ChatRequest(BaseModel):
     attachment_name: Optional[str] = None
     functional_role: Optional[str] = None
     skill_prompt: Optional[str] = None  # Prompt de skill(s) seleccionadas (máx 2)
+    use_external_rag: Optional[bool] = None
     model_config = {"use_enum_values": True}
 
 class VoiceChatRequest(BaseModel):

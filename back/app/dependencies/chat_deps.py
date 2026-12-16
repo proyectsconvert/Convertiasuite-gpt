@@ -5,6 +5,7 @@ from fastapi import Request
 from app.domain.interfaces.llm_provider import ILlmProvider
 from app.domain.interfaces.memory_repository import IMemoryRepository
 from app.domain.interfaces.rag_repository import IRagRepository
+from app.domain.interfaces.external_rag_repository import IExternalRagRepository
 from app.services.documents.document_processing.document_manager import DocumentManager
 from app.services.prompts.templates.prompt_templates import AGENT_MODE_PROMPTS
 
@@ -29,6 +30,10 @@ def get_intent_classifier(request: Request):
 
 def get_rag_repository(request: Request) -> IRagRepository | None:
     return getattr(request.app.state, "rag_repository", None)
+
+
+def get_external_rag_repository(request: Request) -> IExternalRagRepository | None:
+    return getattr(request.app.state, "external_rag_repository", None)
 
 
 def get_campaign_repository(request: Request):

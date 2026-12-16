@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from app.api.copilot.copilot_ws import copilot_ws_manager
+from app.services.audio.calls.speech_analytics_service import SpeechAnalyticsService
 
 logger = logging.getLogger(__name__)
 
@@ -239,18 +240,26 @@ async def _handle_inconcert_event(request: Request, path_token: Optional[str] = 
             "raw_event": event_raw,
             "timestamp": time.time(),
         }
+        # Finalizar llamada en vivo, generar reporte .txt y hacer push a Speech Analytics
+        asyncio.create_task(SpeechAnalyticsService.finalize_live_call(call_id))
     elif event_raw in _MESSAGE_EVENTS:
         message_info = payload.get("message") if isinstance(payload.get("message"), dict) else {}
+        msg_text = message_info.get("text") or message_info.get("body") or ""
+        msg_dir = "inbound" if "inbound" in event_raw or "entrante" in event_raw else "outbound"
         ws_event = {
             "type": "MESSAGE_RECEIVED",
             "call_id": call_id,
             "agent_username": agent_username,
-            "message_text": message_info.get("text") or message_info.get("body") or "",
-            "message_direction": "inbound" if "inbound" in event_raw or "entrante" in event_raw else "outbound",
+            "message_text": msg_text,
+            "message_direction": msg_dir,
             "is_first_agent_message": "first" in event_raw or "primer" in event_raw,
             "raw_event": event_raw,
             "timestamp": time.time(),
         }
+        # Registrar turno en el buffer de la llamada activa
+        if msg_text:
+            speaker_name = "customer" if msg_dir == "inbound" else "agent"
+            SpeechAnalyticsService.record_live_turn(call_id, speaker=speaker_name, text=msg_text)
     elif event_raw in _INTERACTION_UPDATE_EVENTS:
         ws_event = {
             "type": "INTERACTION_UPDATE",
@@ -285,6 +294,7 @@ async def _handle_inconcert_event(request: Request, path_token: Optional[str] = 
                 "raw_event": event_raw,
                 "timestamp": time.time(),
             }
+            asyncio.create_task(SpeechAnalyticsService.finalize_live_call(call_id))
         else:
             ws_event = {
                 "type": "WEBHOOK_EVENT",

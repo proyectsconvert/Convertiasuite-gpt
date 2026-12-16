@@ -19,7 +19,9 @@ from app.services.documents.document_processing.chunk_processor import (
     needs_chunking,
 )
 from app.domain.interfaces.rag_repository import IRagRepository
+from app.domain.interfaces.external_rag_repository import IExternalRagRepository
 from app.rag.embending import embed_text
+from app.rag.external_rag_service import fetch_external_rag_context
 from app.services.documents.document_generation.document_generator import DocumentGenerator
 from app.security.exceptions import (
     PolicyViolationException,
@@ -226,6 +228,10 @@ async def process_chat(
     access_context: dict | None = None,
     campaign_context: dict | None = None,
     agent_mode: bool = False,
+    external_rag_repository: IExternalRagRepository | None = None,
+    external_rag_config: dict | None = None,
+    external_rag_auth_token: str | None = None,
+    audit_channel: str = "chat",
 ):
     model_name = None
     request_start = time.perf_counter()
@@ -407,14 +413,14 @@ async def process_chat(
                 history=sanitized_history,
             )
 
-        async def _get_rag_context() -> tuple[str, dict]:
+        async def _get_rag_context(shared_embedding: list[float] | None = None) -> tuple[str, dict]:
             empty_info = {"used": False, "sources": []}
             if is_generic_chat(clean_input) or is_trivial_or_interjection(clean_input):
                 return "", empty_info
             if not rag_repository:
                 return "", empty_info
             try:
-                query_embedding = await embed_text(clean_input)
+                query_embedding = shared_embedding if shared_embedding is not None else await embed_text(clean_input)
                 results = await rag_repository.search(
                     query_embedding,
                     k=3,
@@ -464,27 +470,111 @@ async def process_chat(
             except Exception:
                 pass
 
-        # El RAG solo se activa si la intención es de análisis/razonamiento/BI
-        # o si la consulta es general (default) pero la sesión actual tiene documentos.
+        effective_external_config = (
+            external_rag_config
+            or ((campaign_context or {}).get("platform_config") or {}).get("external_rag")
+        )
+        use_external_rag_flag = getattr(request, "use_external_rag", None)
+        is_non_trivial_query = not (
+            is_generic_chat(clean_input) or is_trivial_or_interjection(clean_input)
+        )
+        should_run_external_rag = bool(
+            external_rag_repository is not None
+            and external_rag_repository.is_configured(effective_external_config)
+            and use_external_rag_flag is not False
+            and not is_image
+            and model_key not in {"vision", "ocr"}
+            and is_non_trivial_query
+        )
+
+        # El RAG solo se activa si la intención es de análisis/razonamiento/BI,
+        # si la consulta es general (default) con documentos en sesión,
+        # o en paralelo cuando el RAG externo de solo lectura está activo.
         RAG_ENABLED_INTENTS = {"analysis", "bi", "reasoning"}
-        should_run_rag = (model_key in RAG_ENABLED_INTENTS) or (model_key == "default" and has_docs)
+        should_run_doc_rag = (model_key in RAG_ENABLED_INTENTS) or (model_key == "default" and has_docs)
+        should_run_olivia_rag = should_run_doc_rag or should_run_external_rag
 
-        if should_run_rag:
-            doc_context, (rag_context, rag_info) = await asyncio.gather(
-                _get_doc_context(),
-                _get_rag_context(),
+        async def _noop_text() -> str:
+            return ""
+
+        async def _noop_rag() -> tuple[str, dict]:
+            return "", {"used": False, "sources": []}
+
+        async def _noop_external_rag() -> tuple[str, dict]:
+            return "", {
+                "used": False,
+                "sources": [],
+                "project": None,
+                "status": "disabled",
+                "chunks_count": 0,
+                "latency_ms": 0,
+            }
+
+        shared_query_embedding: list[float] | None = None
+        if should_run_external_rag and should_run_olivia_rag and rag_repository:
+            ext_mode = str(
+                (effective_external_config or {}).get("mode")
+                or getattr(getattr(external_rag_repository, "config", None), "mode", "rest")
+            ).lower()
+            if ext_mode == "pgvector_rpc":
+                try:
+                    shared_query_embedding = await embed_text(clean_input)
+                except Exception as embed_err:
+                    logger.warning(
+                        "Shared query embedding failed session=%s error=%s",
+                        session_id,
+                        str(embed_err),
+                    )
+
+        audit_supabase = getattr(
+            getattr(getattr(memory_repo, "db", None), "client", None),
+            "admin",
+            None,
+        )
+
+        doc_task = _get_doc_context() if should_run_doc_rag else _noop_text()
+        rag_task = (
+            _get_rag_context(shared_embedding=shared_query_embedding)
+            if should_run_olivia_rag
+            else _noop_rag()
+        )
+        external_rag_task = (
+            fetch_external_rag_context(
+                clean_input,
+                external_rag_repository=external_rag_repository,
+                query_embedding=shared_query_embedding,
+                access_context=access_context,
+                source_config=effective_external_config,
+                auth_token=external_rag_auth_token,
+                user_id=user_id,
+                session_id=session_id,
+                campaign_id=(campaign_context or {}).get("campaign_id"),
+                channel=audit_channel,
+                audit_supabase=audit_supabase,
             )
-        else:
-            doc_context = ""
-            rag_context = ""
-            rag_info = {"used": False, "sources": []}
+            if should_run_external_rag
+            else _noop_external_rag()
+        )
 
-        # Combinar contexto de documentos por sesión con contexto RAG global
-        if rag_context:
-            if doc_context:
-                doc_context = f"{doc_context}\n\n{rag_context}"
-            else:
-                doc_context = rag_context
+        doc_context, (rag_context, olivia_rag_info), (external_rag_context, external_rag_info) = (
+            await asyncio.gather(doc_task, rag_task, external_rag_task)
+        )
+
+        # Combinar contexto de documentos por sesión, RAG de OlivIA y RAG externo (solo lectura)
+        context_parts = [part for part in (doc_context, rag_context, external_rag_context) if part]
+        doc_context = "\n\n".join(context_parts)
+
+        combined_sources = list(olivia_rag_info.get("sources", []))
+        ext_project = external_rag_info.get("project") or "external_rag"
+        for ext_source in external_rag_info.get("sources", []):
+            combined_sources.append(f"external:{ext_project}:{ext_source}")
+
+        rag_info = {
+            "used": bool(olivia_rag_info.get("used") or external_rag_info.get("used")),
+            "sources": combined_sources,
+            "olivia_rag": olivia_rag_info,
+            "external_rag": external_rag_info,
+        }
 
         if not doc_context and request.extracted_context and not is_image:
             is_tabular = request.attachment_type in ("csv", "excel")

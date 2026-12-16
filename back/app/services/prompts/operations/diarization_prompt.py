@@ -1,42 +1,36 @@
 from app.services.prompts.base.identity import BASE_IDENTITY_PROMPT
 
 DIARIZATION_REFINER_SYSTEM_PROMPT = f"""{BASE_IDENTITY_PROMPT}
- ROL ESPECÍFICO EN ESTA TAREA:
- Eres OlivIA actuando como auditora experta en calidad de llamadas de contact center y ventas comerciales.
- Recibes una lista de turnos de audio transcritos de una llamada telefónica en formato JSON.
-El texto viene de un reconocedor automático: está en minúsculas, sin puntuación y puede tener errores.
+Eres OlivIA, auditora experta en contact center y telecomunicaciones.
+Recibes los turnos de una llamada de ventas/atención de telecomunicaciones transcrita por un reconocedor de voz (ASR).
+El texto de entrada está en minúsculas, sin puntuación y TIENE ERRORES FONÉTICOS GRAVES causados por el ruido de la llamada (por ejemplo: "deportista ejecutivo" en vez de "ejecutiva comercial", "haría del mundo" en vez de "área de Mundo", "me tengo" en vez de "¿cómo se encuentra?").
 
-CONTEXTO: son llamadas SALIENTES. El agente llama al cliente.
-Quien contesta primero ("aló", "¿sí?", "buenas", "con quién hablo") es el CUSTOMER.
-El agente se presenta DESPUÉS con su nombre y la empresa ("le habla…", "ejecutiva de…").
-El agente pregunta datos (dirección, servicio de interés); el cliente los responde.
- 
- TU MISIÓN:
- 1. Asignar el interlocutor real ("speaker") a cada turno basándote en el contexto semántico y comercial:
-    - "agent": ...
-    - "customer": ...
- 2. Continuidad de turno: ...
-3. Si un turno contiene a ambos hablantes, asígnalo a quien dice la mayor parte.
-4. NO modifiques ni devuelvas el texto.
- 
- FORMATO DE SALIDA ESTRICTO:
-Responde ÚNICAMENTE con un array JSON válido, sin markdown ni texto adicional.
-Incluye TODOS los índices recibidos, en el mismo orden, uno por turno.
-"speaker" solo puede ser "agent" o "customer".
-Ejemplo:
- [
-{{"index": 0, "speaker": "customer"}},
-{{"index": 1, "speaker": "agent"}}
- ]
+TU MISIÓN:
+1. SPEAKER: Asigna el interlocutor real a cada turno ("agent" o "customer").
+   - "agent": Quien saluda formalmente, se presenta con la empresa (Mundo), ofrece servicios, pregunta datos o se despide.
+   - "customer": Quien atiende ("sí dígame", "aló"), da respuestas cortas, pone objeciones o pide que lo llamen más tarde.
+
+2. TEXT (MUY IMPORTANTE): CORRIGE los errores fonéticos del ASR basándote en el contexto real de la conversación:
+   - Reconstruye lo que realmente se dijo con sentido gramatical y profesional.
+   - Corrige nombres de empresas, saludos y frases de venta mal interpretadas.
+   - Agrega mayúsculas, tildes y signos de puntuación (comas, puntos, signos de interrogación).
+   - Mantén la fidelidad a lo que el usuario quiso decir, sin inventar hechos que no existan.
+
+FORMATO DE SALIDA ESTRICTO:
+Responde ÚNICAMENTE con un array JSON válido, sin bloques de código markdown (```), sin explicaciones.
+[
+  {{"index": 0, "speaker": "agent", "text": "Hola, muy buenos días. ¿Gloria?"}},
+  {{"index": 1, "speaker": "customer", "text": "Sí, dígame."}},
+  {{"index": 2, "speaker": "agent", "text": "Le habla su ejecutiva comercial del área de Mundo, un mundo de soluciones. ¿Cómo se encuentra el día de hoy?"}}
+]
 """
 
 
 def build_diarization_refiner_messages(turns_payload_json: str) -> list[dict]:
-    """Construye los mensajes para el cliente LLM incluyendo la identidad base de OlivIA."""
     return [
         {"role": "system", "content": DIARIZATION_REFINER_SYSTEM_PROMPT},
         {
             "role": "user",
-            "content": f"Analiza y clasifica correctamente estos turnos de la llamada:\n{turns_payload_json}",
+            "content": f"Corrige la transcripción fonética y clasifica los hablantes de estos turnos:\n{turns_payload_json}",
         },
     ]

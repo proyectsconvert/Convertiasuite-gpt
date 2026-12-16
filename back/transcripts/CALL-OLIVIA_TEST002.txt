@@ -1,0 +1,18 @@
+========================================================================
+REPORTE DE DIARIZACIÓN Y TRANSCRIPCIÓN - OLIVIA SPEECH ANALYTICS
+Call ID:        CALL-OLIVIA_TEST002
+Fecha Análisis: 2026-12-07 18:38:34
+Modo Canal:     mono_clustering
+Duración Total: 53.29s
+Habla Agente:   22.56s (42.33%)
+Habla Cliente:  5.13s (9.63%)
+Silencio:       25.6s
+========================================================================
+
+--- DIÁLOGO DE LA CONVERSACIÓN ---
+
+[AGENT] (1.42s - 9.2s): Buenas tardes. Mi nombre es Laura Rodríguez, ejecutiva de la empresa Mundo. ¿Dónde encontraron los mejores servicios y ofertas de todo Chile con quien tienen el gusto?
+[CUSTOMER] (13.39s - 14.69s): Ahí me escuché mejor.
+[AGENT] (18.16s - 28.24s): Estimado, habla con Laura Rodríguez de Mundo. Me gustaría saber con quién tengo el gusto. ¿Aló?
+[CUSTOMER] (36.41s - 40.24s): Ok, entonces yo lo llamé mañana, ¿la mañana ya? Bueno,
+[AGENT] (44.84s - 49.54s): con gusto que tengo una feliz tarde. Recorde que hablo con Laura Rodríguez de Mundo, hasta luego.

@@ -30,6 +30,7 @@ ACTION_REVOKE = "revoke"
 ACTION_ACTIVATE = "activate"
 ACTION_LOGIN    = "login"
 ACTION_LOGOUT   = "logout"
+ACTION_EXTERNAL_RAG_READ = "external_rag_read"
 
 # Entidades del sistema
 ENTITY_CAMPAIGN    = "campaign"
@@ -38,6 +39,7 @@ ENTITY_USER        = "user"
 ENTITY_ROLE        = "role"
 ENTITY_DEPARTMENT  = "department"
 ENTITY_QUICK_ACTION = "quick_action"
+ENTITY_EXTERNAL_RAG = "external_rag"
 
 
 def _detect_changed_fields(old: dict, new: dict) -> list[str]:
@@ -62,6 +64,7 @@ def _build_description(action: str, entity_type: str, changed_fields: list[str],
         ENTITY_ROLE: "rol",
         ENTITY_DEPARTMENT: "departamento",
         ENTITY_QUICK_ACTION: "acción rápida",
+        ENTITY_EXTERNAL_RAG: "RAG externo",
     }
     label = entity_labels.get(entity_type, entity_type)
 

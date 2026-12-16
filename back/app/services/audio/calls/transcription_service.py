@@ -10,11 +10,61 @@ from vosk import KaldiRecognizer
 
 from app.domain.entities.diarization import WordTimestamp
 from app.infra.clients.vosk_client import VoskModelManager
+from app.infra.clients.whisper_client import WhisperModelManager
 
 logger = logging.getLogger(__name__)
 
 
+def _transcribe_words_with_whisper(wav_path: str) -> List[WordTimestamp]:
+    whisper_model = WhisperModelManager.get_model()
+    if whisper_model is None:
+        return []
+
+    logger.info(f"[Whisper] Transcribiendo '{wav_path}' con faster-whisper en español...")
+    segments, _ = whisper_model.transcribe(
+        wav_path,
+        language="es",
+        word_timestamps=True,
+        beam_size=5,
+        vad_filter=True,
+        vad_parameters=dict(min_silence_duration_ms=400),
+    )
+
+    words: List[WordTimestamp] = []
+    for segment in segments:
+        if segment.words:
+            for w in segment.words:
+                cleaned = w.word.strip()
+                if cleaned:
+                    words.append(
+                        WordTimestamp(
+                            word=cleaned,
+                            start=round(w.start, 2),
+                            end=round(w.end, 2),
+                            confidence=round(w.probability, 2),
+                        )
+                    )
+
+    logger.info(f"[Whisper] Transcripción completada: {len(words)} palabras detectadas.")
+    return words
+
+
 def transcribe_words_from_wav(wav_path: str) -> List[WordTimestamp]:
+    """Transcribe un WAV extrayendo palabras con timestamps.
+
+    Prioriza faster-whisper por su precisión y fiabilidad en español.
+    Si faster-whisper no está disponible o falla, utiliza Vosk como fallback.
+    """
+    if WhisperModelManager.is_available():
+        try:
+            words = _transcribe_words_with_whisper(wav_path)
+            if words:
+                return words
+        except Exception as e:
+            logger.warning(f"[Whisper] Falló transcripción con Whisper ({e}). Intentando con Vosk...", exc_info=True)
+
+    # Fallback a Vosk
+    logger.info(f"[Vosk] Transcribiendo '{wav_path}' con Vosk...")
     model = VoskModelManager.get_model()
     words: List[WordTimestamp] = []
 

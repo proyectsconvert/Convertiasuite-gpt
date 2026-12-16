@@ -6,6 +6,7 @@ from app.dependencies.chat_deps import (
     get_document_manager,
     get_intent_classifier,
     get_rag_repository,
+    get_external_rag_repository,
     get_campaign_repository,
 )
 from app.infra.clients.tts_client import QwenTTSClient
@@ -35,6 +36,7 @@ def get_voice_chat_service(
     intent_classifier=Depends(get_intent_classifier),
     rag_repository=Depends(get_rag_repository),
     campaign_repository=Depends(get_campaign_repository),
+    external_rag_repository=Depends(get_external_rag_repository),
 ) -> VoiceChatService:
     return VoiceChatService(
         llm_provider=llm_provider,
@@ -43,4 +45,5 @@ def get_voice_chat_service(
         intent_classifier=intent_classifier,
         rag_repository=rag_repository,
         campaign_repository=campaign_repository,
+        external_rag_repository=external_rag_repository,
     )

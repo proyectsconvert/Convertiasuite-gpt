@@ -45,6 +45,7 @@ from app.modules.agent import router as agent_module
 from app.infra.providers.ollama_provider import OllamaProvider
 from app.services.chat.intent_classifier import IntentClassifier
 from app.rag.supabase_rag_repository import SupabaseRagRepository
+from app.rag.external_rag_repository import ExternalRagConfig, ExternalRagRepository
 from app.rag.embending import warmup_embed_client
 from app.api.sound.calls import call_transcription
 
@@ -117,6 +118,15 @@ async def lifespan(app: FastAPI):
     app.state.rag_repository = SupabaseRagRepository(supabase_client)
     logger.info("RAG repository initialized")
 
+    # Initialize External Read-Only RAG repository
+    external_rag_config = ExternalRagConfig.from_settings(settings)
+    app.state.external_rag_repository = ExternalRagRepository(external_rag_config)
+    logger.info(
+        "External RAG repository initialized enabled=%s mode=%s",
+        external_rag_config.enabled,
+        external_rag_config.mode,
+    )
+
     # Initialize Campaign repository (modo agente para agentes de campaña)
     app.state.campaign_repository = SupabaseCampaignRepository(supabase_client)
     logger.info("Campaign repository initialized")
@@ -128,6 +138,7 @@ async def lifespan(app: FastAPI):
 
     yield
 
+    await app.state.external_rag_repository.close()
     await ollama_client.close()
     await close_redis_client()
     logger.info("Application shutdown completed")

@@ -20,6 +20,7 @@ class VoiceChatService:
         intent_classifier,
         rag_repository,
         campaign_repository,
+        external_rag_repository=None,
     ):
         self._llm = llm_provider
         self._memory = memory_repo
@@ -27,6 +28,7 @@ class VoiceChatService:
         self._classifier = intent_classifier
         self._rag = rag_repository
         self._campaigns = campaign_repository
+        self._external_rag = external_rag_repository
 
     async def handle_message(
         self, *, user_id: str, user_role: str, message: str, call_id: str | None
@@ -51,6 +53,8 @@ class VoiceChatService:
             access_context=access_context,
             campaign_context=agent_context,
             agent_mode=bool(agent_context),
+            external_rag_repository=self._external_rag,
+            audit_channel="voice",
         )
 
         if agent_context:

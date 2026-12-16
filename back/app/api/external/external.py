@@ -18,6 +18,7 @@ from app.dependencies.chat_deps import (
     get_document_manager,
     get_intent_classifier,
     get_rag_repository,
+    get_external_rag_repository,
     get_campaign_repository,
     log_agent_query,
     classify_query_safely
@@ -63,6 +64,10 @@ class ExternalChatRequest(BaseModel):
     department_id: Optional[str] = Field(
         None,
         description="ID de departamento para forzar un contexto específico (opcional)."
+    )
+    use_external_rag: Optional[bool] = Field(
+        None,
+        description="Permite habilitar o deshabilitar la lectura en paralelo del RAG externo configurado."
     )
 
     class Config:
@@ -141,6 +146,7 @@ async def external_chat(
     intent_classifier=Depends(get_intent_classifier),
     rag_repository=Depends(get_rag_repository),
     campaign_repository=Depends(get_campaign_repository),
+    external_rag_repository=Depends(get_external_rag_repository),
 ):
     request_start = time.perf_counter()
     api_key_id = str(current_tenant["id"])
@@ -157,6 +163,7 @@ async def external_chat(
             message=request.message,
             session_id=request.session_id,
             user_role="default",
+            use_external_rag=request.use_external_rag,
         )
 
         # UUID v5 estable derivado del par (tenant_id, end_user_id).
@@ -183,6 +190,12 @@ async def external_chat(
                 "campaign_data": {},
             }
 
+        resolved_external_rag = (
+            external_rag_repository
+            if hasattr(external_rag_repository, "search") and hasattr(external_rag_repository, "is_configured")
+            else None
+        )
+
         # Ejecutamos el motor de chat de OlivIA
         stream, model, session_id_out, rag_info = await process_chat(
             internal_request,
@@ -195,6 +208,8 @@ async def external_chat(
             access_context={"tenant_id": tenant_id},
             campaign_context=agent_context,
             agent_mode=bool(agent_context),
+            external_rag_repository=resolved_external_rag,
+            audit_channel="external_api",
         )
 
         # Endpoint B2B síncrono: consumimos el stream y devolvemos texto completo

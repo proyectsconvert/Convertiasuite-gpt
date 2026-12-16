@@ -28,9 +28,16 @@ class DiarizationMetrics(BaseModel):
     silence_time_sec: float = Field(..., description="Tiempo de silencio en la conversación en segundos")
 
 
+class ProcessingTimings(BaseModel):
+    transcription_diarization_sec: float = Field(0.0, description="Tiempo de transcripción y diarización de audio en segundos")
+    llm_refinement_sec: float = Field(0.0, description="Tiempo de refinamiento de hablantes con LLM en segundos")
+    total_processing_sec: float = Field(0.0, description="Tiempo total de procesamiento en backend en segundos")
+
+
 class DiarizationResult(BaseModel):
     call_id: Optional[str] = Field(default=None, description="Identificador único de la llamada")
     channel_mode: str = Field(default="stereo_split", description="Modo de canal (stereo_split o mono_clustering)")
     turns: List[DiarizedTurn] = Field(default_factory=list, description="Lista de turnos de diálogo")
     metrics: DiarizationMetrics = Field(..., description="Métricas de la diarización")
     raw_transcript: Optional[str] = Field(default=None, description="Transcripción completa sin procesar")
+    processing_timings: Optional[ProcessingTimings] = Field(default=None, description="Tiempos de ejecución del pipeline")

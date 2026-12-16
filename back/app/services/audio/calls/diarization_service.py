@@ -221,15 +221,39 @@ class DiarizationService:
             segs.append(cur)
         return segs
 
+    @staticmethod
+    def _merge_intervals(intervals: List[Tuple[float, float]]) -> float:
+        """Suma la duración de intervalos fusionando solapamientos.
+
+        Evita doble conteo cuando varios turnos comparten el mismo rango de tiempo
+        (p.ej. subturnos generados por split del refiner LLM).
+        """
+        if not intervals:
+            return 0.0
+        merged = sorted(intervals)
+        total = 0.0
+        cur_start, cur_end = merged[0]
+        for start, end in merged[1:]:
+            if start <= cur_end:          # solapamiento → extender
+                cur_end = max(cur_end, end)
+            else:                         # sin solapamiento → cerrar y abrir nuevo
+                total += cur_end - cur_start
+                cur_start, cur_end = start, end
+        total += cur_end - cur_start
+        return total
+
     def _calculate_metrics(
         self, turns: List[DiarizedTurn], total_duration: float
     ) -> DiarizationMetrics:
-        agent_time = sum(
-            t.end_time - t.start_time for t in turns if t.speaker == SpeakerRole.AGENT
-        )
-        customer_time = sum(
-            t.end_time - t.start_time for t in turns if t.speaker == SpeakerRole.CUSTOMER
-        )
+        agent_intervals = [
+            (t.start_time, t.end_time) for t in turns if t.speaker == SpeakerRole.AGENT
+        ]
+        customer_intervals = [
+            (t.start_time, t.end_time) for t in turns if t.speaker == SpeakerRole.CUSTOMER
+        ]
+        agent_time = self._merge_intervals(agent_intervals)
+        customer_time = self._merge_intervals(customer_intervals)
+
         calc_duration = max(total_duration, (turns[-1].end_time if turns else 0.0), 0.01)
         total_talk = agent_time + customer_time
         silence_time = max(0.0, calc_duration - total_talk)
@@ -246,7 +270,8 @@ class DiarizationService:
     def diarize_audio_bytes(
         self, audio_bytes: bytes, call_id: str | None = None
     ) -> DiarizationResult:
-        audio_bytes = AudioCleanerService.clean_audio_bytes(audio_bytes)
+        if os.getenv("AUDIO_CLEANER_ENABLED", "true").lower() == "true":
+            audio_bytes = AudioCleanerService.clean_audio_bytes(audio_bytes)
         temp_input = tempfile.NamedTemporaryFile(delete=False, suffix=".audio")
         temp_input.write(audio_bytes)
         temp_input.close()

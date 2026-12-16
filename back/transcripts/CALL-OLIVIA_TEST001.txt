@@ -1,0 +1,21 @@
+========================================================================
+REPORTE DE DIARIZACIÓN Y TRANSCRIPCIÓN - OLIVIA SPEECH ANALYTICS
+Call ID:        CALL-OLIVIA_TEST001
+Fecha Análisis: 2026-12-07 18:36:47
+Modo Canal:     mono_clustering
+Duración Total: 46.23s
+Habla Agente:   28.76s (62.21%)
+Habla Cliente:  9.28s (20.07%)
+Silencio:       8.19s
+========================================================================
+
+--- DIÁLOGO DE LA CONVERSACIÓN ---
+
+[CUSTOMER] (0.37s - 0.97s): Hola,
+[AGENT] (1.79s - 5.37s): Hola, muy buenas tardes, me he convenido con la estimada María.
+[CUSTOMER] (6.72s - 10.32s): ¿Y yo ya es la que me habla? Señora María, le hablo a Tania González, yo soy la
+[AGENT] (10.32s - 19.52s): ejecutiva de Mundo con quien estuvo conversando el día de ayer. Quería confirmar, estimada. Quería confirmar si María está interesada en adquirir el servicio de internet para su hogar.
+[CUSTOMER] (20.68s - 24.8s): Sí, pero no he podido conversar con las patas, yo lo voy a hacer ahora en la tarde.
+[AGENT] (25.78s - 38.62s): Ah, vale, perfecto, estimada María. Entonces, le voy a enviar un mensaje y usted me confirma a través de ese mensaje si me puedo comunicar para continuar con el proceso, ¿le parece? Ya, super, perfecto. Vale, señora María, entonces queda atenta su confirmación a través
+[CUSTOMER] (38.62s - 39.58s): del mensaje. Entonces,
+[AGENT] (40.24s - 43.38s): recuerde que haga apetar al mundo que esté muy bien. ¡Hasta la próxima!
