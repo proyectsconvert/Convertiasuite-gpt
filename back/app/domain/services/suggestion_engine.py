@@ -145,6 +145,7 @@ class SuggestionPayload:
     confidence: float
     model_used: str
     occurred_at: str
+    campaign_id: str = "default"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -176,27 +177,33 @@ class SuggestionEngine:
                 return ctx
 
         context_lines: list[str] = []
-        try:
-            from app.infra.clients.supabase_client import SupabaseClient
+        if campaign_id and campaign_id != "default":
+            try:
+                from app.infra.clients.supabase_client import SupabaseClient
+                from app.modules.campaigns.skills_router import build_campaign_skills_prompt
 
-            supabase = SupabaseClient().db
-            res = (
-                supabase.table("campaign_skills")
-                .select("skill_id, custom_content, is_active")
-                .eq("campaign_id", campaign_id)
-                .eq("is_active", True)
-                .execute()
-            )
+                supabase = SupabaseClient().db
+                res = (
+                    supabase.table("campaign_skills")
+                    .select("skill_id, custom_content, is_active")
+                    .eq("campaign_id", campaign_id)
+                    .eq("is_active", True)
+                    .execute()
+                )
 
-            if res.data:
-                for row in res.data:
-                    skill_id = row.get("skill_id", "")
-                    custom = row.get("custom_content") or ""
-                    context_lines.append(f"### Habilidad: {skill_id.upper()}")
-                    if custom:
-                        context_lines.append(f"Reglas personalizadas:\n{custom}")
-        except Exception as e:
-            logger.debug("No se pudo cargar campaign_skills de base de datos para %s: %s", campaign_id, e)
+                if res.data:
+                    skills_block = build_campaign_skills_prompt(res.data)
+                    if skills_block:
+                        context_lines.append(skills_block)
+                    else:
+                        for row in res.data:
+                            skill_id = row.get("skill_id", "")
+                            custom = row.get("custom_content") or ""
+                            context_lines.append(f"### Habilidad: {skill_id.upper()}")
+                            if custom:
+                                context_lines.append(f"Reglas personalizadas:\n{custom}")
+            except Exception as e:
+                logger.debug("No se pudo cargar campaign_skills de base de datos para %s: %s", campaign_id, e)
 
         # Fallback a archivos locales si no hay en DB
         if not context_lines:
@@ -402,6 +409,7 @@ class SuggestionEngine:
         now_iso = datetime.now(timezone.utc).isoformat()
         suggestion_payload = SuggestionPayload(
             call_id=call_id,
+            campaign_id=campaign_id,
             trigger_type=trigger_type,
             speaker="customer",
             primary_signal=primary_signal,

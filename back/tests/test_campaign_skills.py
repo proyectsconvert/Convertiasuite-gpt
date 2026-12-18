@@ -1,44 +1,11 @@
 import unittest
-import sys
-import types
-from unittest.mock import MagicMock
-
-# Si se ejecuta fuera de Docker / virtualenv con FastAPI,
-# creamos módulos simulados para que no falle la importación.
-for mod_name in ("fastapi", "fastapi.security", "pydantic"):
-    if mod_name not in sys.modules:
-        m = types.ModuleType(mod_name)
-        if mod_name == "fastapi":
-            m.APIRouter = MagicMock(return_value=MagicMock())
-            m.Depends = MagicMock()
-            m.HTTPException = Exception
-            m.Request = MagicMock()
-            m.status = MagicMock()
-        elif mod_name == "fastapi.security":
-            m.HTTPBearer = MagicMock()
-            m.HTTPAuthorizationCredentials = MagicMock()
-            m.APIKeyHeader = MagicMock()
-        elif mod_name == "pydantic":
-            class MockBaseModel:
-                def __init__(self, **kwargs):
-                    for k, v in kwargs.items():
-                        setattr(self, k, v)
-                def get(self, key, default=None):
-                    return getattr(self, key, default)
-            m.BaseModel = MockBaseModel
-        sys.modules[mod_name] = m
-
-# Mock adicional de supabase si no está presente
-if "app.infra.clients.supabase_client" not in sys.modules:
-    supa_mod = types.ModuleType("app.infra.clients.supabase_client")
-    supa_mod.SupabaseClient = MagicMock()
-    sys.modules["app.infra.clients.supabase_client"] = supa_mod
 
 from app.modules.campaigns.skills_router import (
     _load_available_campaign_skills,
     _get_skill_base,
     build_campaign_skills_prompt,
 )
+from app.services.prompts.operations import build_campaign_context_prompt
 
 
 class TestCampaignSkillsTemplates(unittest.TestCase):
@@ -103,6 +70,29 @@ class TestCampaignSkillsTemplates(unittest.TestCase):
         self.assertIn("Promoción vigente: 20% de descuento", prompt_output)
         self.assertIn("Plantilla de Cobranza", prompt_output)
         self.assertIn("Autorizado condonar hasta el 10%", prompt_output)
+
+    def test_build_campaign_context_prompt_injects_campaign_skills(self):
+        """Valida que build_campaign_context_prompt activo inyecta campaign_skills en el system prompt."""
+        context = {
+            "has_active_campaign": True,
+            "campaign_name": "Campaña Ventas Fibra",
+            "campaign_role": "agent",
+            "tracking_format": {},
+            "platform_config": {},
+            "pricing_config": {},
+            "campaign_skills": [
+                {
+                    "skill_id": "ventas",
+                    "custom_content": "Ofrecer instalación gratuita en planes de 500MB.",
+                }
+            ],
+        }
+        full_prompt = build_campaign_context_prompt(context)
+        self.assertIn("Campaña Ventas Fibra", full_prompt)
+        self.assertIn("## SKILLS DE CAMPAÑA", full_prompt)
+        self.assertIn("Plantilla de Ventas", full_prompt)
+        self.assertIn("Ofrecer instalación gratuita en planes de 500MB.", full_prompt)
+        self.assertIn("FORMATO DE RESPUESTA", full_prompt)
 
 
 if __name__ == "__main__":

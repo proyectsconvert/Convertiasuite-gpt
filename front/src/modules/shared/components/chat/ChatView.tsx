@@ -34,7 +34,7 @@ const [voiceMode, setVoiceMode] = useState(false)
 const [callTranscript, setCallTranscript] = useState<
 {
   role: "user" | "assistant";
-  content: String;
+  content: string;
 }[]
 >([]);
 

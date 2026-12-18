@@ -20,6 +20,19 @@ class CompositeMemoryRepository(
         self.cache = cache
         self.db = db
 
+    async def _cache_read(self, operation, *args, **kwargs):
+        try:
+            return await operation(*args, **kwargs)
+        except Exception as exc:
+            logger.warning("Redis cache read failed: %s", exc)
+            return None
+
+    async def _cache_write(self, operation, *args, **kwargs) -> None:
+        try:
+            await operation(*args, **kwargs)
+        except Exception as exc:
+            logger.warning("Redis cache write failed: %s", exc)
+
     async def start_stream(self, session_id: str) -> None:
         return await self.cache.start_stream(session_id)
 
@@ -36,10 +49,32 @@ class CompositeMemoryRepository(
     async def create_session(
         self, user_id: str, title: str, session_id: Optional[str] = None
     ) -> str:
-        return await self.db.create_session(user_id, title, session_id)
+        created_id = await self.db.create_session(user_id, title, session_id)
+        await self._cache_write(
+            self.cache.create_session,
+            user_id,
+            title,
+            created_id,
+        )
+        return created_id
 
     async def get_session(self, session_id: str) -> Optional[dict]:
-        return await self.db.get_session(session_id)
+        cached = await self._cache_read(self.cache.get_session, session_id)
+        if cached:
+            normalized = dict(cached)
+            normalized.setdefault("session_id", session_id)
+            normalized.setdefault("id", session_id)
+            return normalized
+
+        session = await self.db.get_session(session_id)
+        if session:
+            await self._cache_write(
+                self.cache.create_session,
+                session.get("user_id", ""),
+                session.get("title", ""),
+                session_id,
+            )
+        return session
 
     async def get_session_list(
         self,
@@ -56,22 +91,59 @@ class CompositeMemoryRepository(
         )
 
     async def update_session(self, session_id: str, title: str) -> None:
-        return await self.db.update_session(session_id, title)
+        await self.db.update_session(session_id, title)
+        await self._cache_write(self.cache.update_session, session_id, title)
 
     async def delete_session(self, user_id: str, session_id: str) -> None:
-        return await self.db.delete_session(user_id, session_id)
+        await self.db.delete_session(user_id, session_id)
+        await self._cache_write(self.cache.delete_session, user_id, session_id)
 
-    # Message operations (delegate to Supabase)
+    # Message operations use Redis as a cache and Supabase as persistent storage
     async def get_messages(
         self, session_id: str, limit: int = 50
     ) -> Optional[List[dict]]:
-        return await self.db.get_messages(session_id, limit)
+        cached = await self._cache_read(
+            self.cache.get_messages,
+            session_id,
+            limit,
+        )
+        if cached is not None:
+            return cached
+
+        messages = await self.db.get_messages(session_id, limit)
+        if messages:
+            await self._cache_write(
+                self.cache.save_messages,
+                session_id,
+                messages,
+            )
+        return messages
 
     async def save_messages(self, session_id: str, messages: List[dict]) -> None:
-        return await self.db.save_messages(session_id, messages)
+        await self.db.save_messages(session_id, messages)
+        await self._cache_write(
+            self.cache.save_messages,
+            session_id,
+            messages,
+        )
 
     async def get_context_window(self, session_id: str, window_size: int) -> List[dict]:
-        return await self.db.get_context_window(session_id, window_size)
+        cached = await self._cache_read(
+            self.cache.get_context_window,
+            session_id,
+            window_size,
+        )
+        if cached:
+            return cached
+
+        messages = await self.db.get_context_window(session_id, window_size)
+        if messages:
+            await self._cache_write(
+                self.cache.save_messages,
+                session_id,
+                messages,
+            )
+        return messages
 
     # Attachment operations (delegate to Supabase)
     async def save_attachment(

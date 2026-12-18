@@ -30,6 +30,16 @@ import { useInConcert } from "@/modules/agent/hooks/useInConcert";
 
 import "./OliviaAgentWidget.css";
 
+interface DocumentPictureInPictureApi {
+  requestWindow(options: { width: number; height: number }): Promise<Window>;
+}
+
+declare global {
+  interface Window {
+    documentPictureInPicture?: DocumentPictureInPictureApi;
+  }
+}
+
 export interface QuickAction {
   id: string;
   label: string;
@@ -158,7 +168,7 @@ export default function OliviaAgentWidget({ isStandalone = false }: OliviaWidget
     activeInteractionId,
     latestSuggestion,
     simulateCall,
-    endSimulatedCall,
+    endCall,
   } = useInConcert();
 
   // --- Estado del login inline ---
@@ -306,9 +316,9 @@ export default function OliviaAgentWidget({ isStandalone = false }: OliviaWidget
     const width = 380;
     const height = 580;
 
-    if ("documentPictureInPicture" in window) {
+    if (window.documentPictureInPicture) {
       try {
-        const pipWindow = await (window as any).documentPictureInPicture.requestWindow({
+        const pipWindow = await window.documentPictureInPicture.requestWindow({
           width,
           height,
         });
@@ -448,7 +458,7 @@ export default function OliviaAgentWidget({ isStandalone = false }: OliviaWidget
               </div>
               <button
                 type="button"
-                onClick={endSimulatedCall}
+                onClick={endCall}
                 className="text-[10px] px-2 py-0.5 rounded bg-emerald-900/80 hover:bg-emerald-800 text-emerald-200 border border-emerald-600/40 transition flex items-center gap-1"
                 title="Finalizar llamada"
               >

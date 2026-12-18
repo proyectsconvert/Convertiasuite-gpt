@@ -20,6 +20,14 @@ interface ApiKey {
   client_name: string;
   is_active: boolean;
   created_at: string;
+  tenant_id: string;
+  allowed_campaign_ids: string[];
+}
+
+interface CampaignOption {
+  campaign_id: string;
+  campaign_name: string;
+  is_active: boolean;
 }
 
 interface ApiKeysResponse {
@@ -31,6 +39,7 @@ interface CreateApiKeyResponse {
   status: string;
   api_key_data: {
     api_key: string;
+    tenant_id: string;
   };
 }
 
@@ -78,7 +87,11 @@ export const ApiKeysManager: React.FC = () => {
   const [isCreating, setIsCreating] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [newClientName, setNewClientName] = useState("");
+  const [newTenantId, setNewTenantId] = useState("");
+  const [campaigns, setCampaigns] = useState<CampaignOption[]>([]);
+  const [newAllowedCampaignIds, setNewAllowedCampaignIds] = useState<string[]>([]);
   const [newlyCreatedKey, setNewlyCreatedKey] = useState<string | null>(null);
+  const [newlyCreatedTenantId, setNewlyCreatedTenantId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedLogsKey, setSelectedLogsKey] = useState<ApiKey | null>(null);
@@ -106,9 +119,26 @@ export const ApiKeysManager: React.FC = () => {
     }
   }, []);
 
+  const fetchCampaigns = useCallback(async () => {
+    try {
+      const response = await apiFetch<{ campaigns: CampaignOption[] }>(
+        `${ADMIN_BASE}/campaigns`,
+      );
+      setCampaigns((response.campaigns ?? []).filter((campaign) => campaign.is_active));
+    } catch (err: unknown) {
+      console.error("Error al cargar campañas para permisos de API Key:", err);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Error al cargar las campañas",
+      );
+    }
+  }, []);
+
   useEffect(() => {
     void fetchApiKeys();
-  }, [fetchApiKeys]);
+    void fetchCampaigns();
+  }, [fetchApiKeys, fetchCampaigns]);
 
   const handleCreate = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -123,11 +153,18 @@ export const ApiKeysManager: React.FC = () => {
 
       const response = await apiFetch<CreateApiKeyResponse>(API_KEYS_BASE, {
         method: "POST",
-        body: JSON.stringify({ client_name: clientName }),
+        body: JSON.stringify({
+          client_name: clientName,
+          tenant_id: newTenantId.trim() || null,
+          allowed_campaign_ids: newAllowedCampaignIds,
+        }),
       });
 
       setNewlyCreatedKey(response.api_key_data.api_key);
+      setNewlyCreatedTenantId(response.api_key_data.tenant_id);
       setNewClientName("");
+      setNewTenantId("");
+      setNewAllowedCampaignIds([]);
       await fetchApiKeys();
     } catch (err: unknown) {
       console.error("Error al crear la API Key:", err);
@@ -286,6 +323,13 @@ export const ApiKeysManager: React.FC = () => {
             </button>
           </div>
 
+          {newlyCreatedTenantId && (
+            <p className="mt-3 break-all text-sm text-green-900 dark:text-green-200">
+              Tenant ID (guárdalo para reutilizar este tenant):{" "}
+              <code>{newlyCreatedTenantId}</code>
+            </p>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -307,9 +351,9 @@ export const ApiKeysManager: React.FC = () => {
         <div className="p-5">
           <form
             onSubmit={handleCreate}
-            className="flex flex-col items-stretch gap-4 sm:flex-row sm:items-end"
+            className="flex flex-col items-stretch gap-4"
           >
-            <div className="min-w-0 flex-1">
+            <div>
               <label
                 htmlFor="client-name"
                 className="mb-1 block text-sm font-medium text-foreground"
@@ -328,10 +372,56 @@ export const ApiKeysManager: React.FC = () => {
               />
             </div>
 
+            <div>
+              <label
+                htmlFor="tenant-id"
+                className="mb-1 block text-sm font-medium text-foreground"
+              >
+                Tenant ID existente (opcional)
+              </label>
+              <input
+                id="tenant-id"
+                type="text"
+                placeholder="Vacío para crear un tenant nuevo"
+                value={newTenantId}
+                onChange={(event) => setNewTenantId(event.target.value)}
+                className="w-full rounded-lg border border-border bg-background px-4 py-2 font-mono text-sm text-foreground outline-none transition-all placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="allowed-campaigns"
+                className="mb-1 block text-sm font-medium text-foreground"
+              >
+                Campañas autorizadas
+              </label>
+              <select
+                id="allowed-campaigns"
+                multiple
+                value={newAllowedCampaignIds}
+                onChange={(event) =>
+                  setNewAllowedCampaignIds(
+                    Array.from(event.currentTarget.selectedOptions, (option) => option.value),
+                  )
+                }
+                className="min-h-28 w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground outline-none focus:ring-2 focus:ring-ring"
+              >
+                {campaigns.map((campaign) => (
+                  <option key={campaign.campaign_id} value={campaign.campaign_id}>
+                    {campaign.campaign_name}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Mantén Ctrl (Windows) o Cmd (Mac) para elegir varias. Sin selección, no tendrá acceso a campañas.
+              </p>
+            </div>
+
             <button
               type="submit"
               disabled={!newClientName.trim() || isCreating}
-              className="flex h-[42px] items-center justify-center gap-2 rounded-lg bg-primary px-6 py-2 font-medium text-primary-foreground transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex h-[42px] items-center justify-center gap-2 self-start rounded-lg bg-primary px-6 py-2 font-medium text-primary-foreground transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Plus className="h-4 w-4" />
               {isCreating ? "Generando..." : "Generar llave"}
@@ -386,6 +476,12 @@ export const ApiKeysManager: React.FC = () => {
                       </div>
                       <div className="mt-1 font-mono text-xs text-muted-foreground">
                         ID: {apiKey.id.split("-")[0]}...
+                      </div>
+                      <div className="mt-1 break-all font-mono text-xs text-muted-foreground">
+                        Tenant: {apiKey.tenant_id}
+                      </div>
+                      <div className="mt-1 text-xs text-muted-foreground">
+                        Campañas autorizadas: {apiKey.allowed_campaign_ids?.length ?? 0}
                       </div>
                     </td>
 

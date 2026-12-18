@@ -442,6 +442,9 @@ class AuthService:
             or "authenticated"
         )
 
+        campaign_id = None
+        campaign_name = None
+
         try:
             from app.infra.clients.supabase_client import SupabaseClient
             admin_client = SupabaseClient().admin
@@ -511,6 +514,22 @@ class AuthService:
                         role,
                     )
 
+            # --- Resolve active campaign membership ---
+            cm_res = (
+                admin_client.table("campaign_members")
+                .select("campaign_id, campaigns(campaign_name, is_active)")
+                .eq("user_id", user_id)
+                .eq("is_active", True)
+                .limit(1)
+                .execute()
+            )
+            if cm_res.data:
+                cm_row = cm_res.data[0]
+                camp = cm_row.get("campaigns") or {}
+                if camp.get("is_active", True):
+                    campaign_id = cm_row.get("campaign_id")
+                    campaign_name = camp.get("campaign_name")
+
         except Exception as e:
             logger.warning(f"Error resolving profile relations in _format_user_response: {e}")
 
@@ -523,4 +542,6 @@ class AuthService:
             "role": role,
             "area": area,
             "functional_role": functional_role,
+            "campaign_id": campaign_id,
+            "campaign_name": campaign_name,
         }

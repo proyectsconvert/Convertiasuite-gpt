@@ -144,7 +144,12 @@ async def verify_api_key(
         return {
             "id": client_data["id"],
             "client_name": client_data["client_name"],
-            "role": "external_api"
+            "role": "external_api",
+            "tenant_id": client_data.get("tenant_id"),
+            "allowed_campaign_ids": [
+                str(campaign_id)
+                for campaign_id in (client_data.get("allowed_campaign_ids") or [])
+            ],
         }
     except HTTPException:
         raise

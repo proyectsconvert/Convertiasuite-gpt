@@ -16,44 +16,64 @@ class SupabaseRagRepository(IRagRepository):
         if not results:
             return []
 
-        if not access_context:
-            return [r for r in results if (r.get("metadata") or {}).get("scope") in (None, "public")]
-
-        user_id = str((access_context or {}).get("user_id") or "")
-        department_id = str((access_context or {}).get("department_id") or "")
-        campaign_id = str((access_context or {}).get("campaign_id") or "")
+        context = access_context or {}
+        user_id = str(context.get("user_id") or "")
+        tenant_id = str(context.get("tenant_id") or "")
+        department_ids = {
+            str(value)
+            for value in (context.get("allowed_department_ids") or [])
+            if value
+        }
+        if context.get("department_id"):
+            department_ids.add(str(context["department_id"]))
+        campaign_ids = {
+            str(value)
+            for value in (context.get("allowed_campaign_ids") or [])
+            if value
+        }
+        if context.get("campaign_id"):
+            campaign_ids.add(str(context["campaign_id"]))
 
         allowed = []
         for row in results:
             metadata = row.get("metadata") or {}
             scope = metadata.get("scope") or "private"
 
-            if campaign_id:
-                chunk_campaign_id = str(metadata.get("campaign_id") or "")
-                if chunk_campaign_id and chunk_campaign_id != campaign_id:
-                    continue
+            row_tenant_id = metadata.get("tenant_id")
+            if row_tenant_id and (
+                not tenant_id or str(row_tenant_id) != tenant_id
+            ):
+                continue
+
+            row_campaign_id = metadata.get("campaign_id")
+            if row_campaign_id and str(row_campaign_id) not in campaign_ids:
+                continue
+
+            row_department_id = metadata.get("department_id")
+            if row_department_id and str(row_department_id) not in department_ids:
+                continue
 
             if scope == "public":
                 allowed.append(row)
                 continue
 
             if scope == "private":
-                if metadata.get("user_id") == user_id:
+                if user_id and str(metadata.get("user_id") or "") == user_id:
                     allowed.append(row)
                 continue
 
             if scope == "department":
-                if metadata.get("department_id") == department_id:
+                if row_department_id and str(row_department_id) in department_ids:
                     allowed.append(row)
                 continue
 
             if scope == "campaign":
-                if metadata.get("campaign_id") == campaign_id:
+                if row_campaign_id and str(row_campaign_id) in campaign_ids:
                     allowed.append(row)
                 continue
 
             # fallback privado con owner
-            if metadata.get("user_id") == user_id:
+            if user_id and str(metadata.get("user_id") or "") == user_id:
                 allowed.append(row)
 
         return allowed

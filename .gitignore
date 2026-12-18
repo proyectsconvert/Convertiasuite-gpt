@@ -53,3 +53,5 @@ front/src/services/api.ts
 #bd
 supabase/
 supabase/migrations/
+!back/app/infra/repositories/supabase/
+!back/app/infra/repositories/supabase/campaign_repository.py

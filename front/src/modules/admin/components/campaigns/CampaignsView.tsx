@@ -251,8 +251,10 @@ export default function CampaignsView() {
       setSelectedSkillId("");
       setSkillCustomContent("");
       loadCampaignSkills(selectedCampaign.campaign_id);
-    } catch (e: any) {
-      toast.error(e?.message || "Error al asignar la habilidad");
+    } catch (e: unknown) {
+      toast.error(
+        e instanceof Error ? e.message : "Error al asignar la habilidad",
+      );
     } finally {
       setIsSubmittingSkill(false);
     }
@@ -277,8 +279,10 @@ export default function CampaignsView() {
       toast.success("Instrucciones personalizadas actualizadas");
       setEditingSkill(null);
       loadCampaignSkills(selectedCampaign.campaign_id);
-    } catch (e: any) {
-      toast.error(e?.message || "Error al actualizar la habilidad");
+    } catch (e: unknown) {
+      toast.error(
+        e instanceof Error ? e.message : "Error al actualizar la habilidad",
+      );
     } finally {
       setIsSubmittingSkill(false);
     }
@@ -382,8 +386,10 @@ export default function CampaignsView() {
       if (res.campaign) {
         handleSelectCampaign(res.campaign);
       }
-    } catch (e: any) {
-      toast.error(e?.message || "Error al crear la campaña");
+    } catch (e: unknown) {
+      toast.error(
+        e instanceof Error ? e.message : "Error al crear la campaña",
+      );
     } finally {
       setIsCreatingCampaign(false);
     }
@@ -485,8 +491,12 @@ export default function CampaignsView() {
       setNewUserName("");
       setNewUserPassword("");
       loadMembers(selectedCampaign.campaign_id);
-    } catch (e: any) {
-      toast.error(e?.message || "Error al crear y añadir miembro");
+    } catch (e: unknown) {
+      toast.error(
+        e instanceof Error
+          ? e.message
+          : "Error al crear y añadir miembro",
+      );
     } finally {
       setIsSubmittingMember(false);
     }
@@ -1359,6 +1369,135 @@ export default function CampaignsView() {
                           ))}
                         </div>
                       )}
+                    </div>
+
+                    {/* Bloque 3: Matriz de Refuerzo de Objeciones con Frases Copiables */}
+                    <div className="space-y-3 pt-2 border-t border-border/40">
+                      <div className="flex flex-wrap justify-between items-center gap-2">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                          <MessageSquareQuote className="w-3.5 h-3.5 text-primary" /> Matriz de Manejo de Objeciones
+                        </h4>
+                        <div className="flex flex-wrap gap-1 bg-secondary/40 p-1 rounded-lg">
+                          {[
+                            { id: "all", label: "Todas" },
+                            { id: "price", label: "Precio" },
+                            { id: "distrust", label: "Desconfianza" },
+                            { id: "time", label: "Tiempo" },
+                            { id: "competitor", label: "Competencia" },
+                            { id: "hostility", label: "Hostilidad" },
+                          ].map((cat) => (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              onClick={() => setActiveObjectionTab(cat.id)}
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-all ${
+                                activeObjectionTab === cat.id
+                                  ? "bg-card text-primary shadow-sm"
+                                  : "text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              {cat.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                        {filteredObjections.map((obj) => (
+                          <div
+                            key={obj.id}
+                            className="p-4 rounded-xl border border-border/60 bg-card flex flex-col justify-between gap-3"
+                          >
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                                  {obj.categoryName}
+                                </span>
+                                <Lightbulb className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                              </div>
+                              <h5 className="text-xs font-semibold text-foreground">{obj.title}</h5>
+                              <p className="text-[11px] text-muted-foreground">
+                                <strong className="text-foreground/80">Señal del cliente:</strong> {obj.signal}
+                              </p>
+                              <p className="text-[11px] text-muted-foreground">
+                                <strong className="text-foreground/80">Acción recomendada:</strong> {obj.action}
+                              </p>
+                            </div>
+
+                            <div className="p-3 rounded-lg bg-secondary/30 border border-border/40 space-y-2">
+                              <p className="text-xs text-foreground italic leading-relaxed">
+                                «{obj.phrase}»
+                              </p>
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => copyPhraseToClipboard(obj.key, obj.phrase)}
+                                  className="flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-md border border-border bg-background hover:bg-primary hover:text-primary-foreground transition-colors"
+                                >
+                                  {copiedPhraseKey === obj.key ? (
+                                    <>
+                                      <Check className="w-3 h-3 text-green-500" /> Copiada
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-3 h-3" /> Copiar frase
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Bloque 4: Checklist Operativo de Calidad */}
+                    <div className="space-y-3 pt-2 border-t border-border/40">
+                      <div className="flex justify-between items-center">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                          <CheckSquare className="w-3.5 h-3.5 text-primary" /> Checklist Operativo de Refuerzo
+                        </h4>
+                        <span className="text-[11px] font-semibold text-primary">
+                          {Object.values(checklistCompleted).filter(Boolean).length} / 5 completados
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                        {[
+                          { key: "saludo", label: "Saludo corporativo y presentación en primeros 20s" },
+                          { key: "titularidad", label: "Verificación de identidad del titular antes de oferta/saldo" },
+                          { key: "sondeo", label: "Sondeo de necesidad o capacidad de pago con preguntas abiertas" },
+                          { key: "objecion", label: "Aplicación del guion de objeciones sin presionar ni inventar" },
+                          { key: "cierre", label: "Confirmación de compromiso y tipificación correcta en CRM" },
+                        ].map((item) => {
+                          const checked = Boolean(checklistCompleted[item.key]);
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              onClick={() => toggleChecklist(item.key)}
+                              className={`p-3 rounded-xl border text-left transition-all flex items-start gap-2.5 ${
+                                checked
+                                  ? "border-green-500/40 bg-green-500/5 text-foreground"
+                                  : "border-border/60 bg-card hover:bg-secondary/30 text-muted-foreground"
+                              }`}
+                            >
+                              <div
+                                className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                                  checked
+                                    ? "bg-green-500 border-green-500 text-white"
+                                    : "border-muted-foreground/50 bg-background"
+                                }`}
+                              >
+                                {checked && <Check className="w-3 h-3" />}
+                              </div>
+                              <span className={`text-xs leading-snug ${checked ? "font-medium text-foreground" : ""}`}>
+                                {item.label}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
                 )}

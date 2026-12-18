@@ -1,0 +1,14 @@
+========================================================================
+REPORTE DE DIARIZACIÓN Y TRANSCRIPCIÓN - OLIVIA SPEECH ANALYTICS
+Call ID:        sim-1797571997229
+Fecha Análisis: 2026-12-18 05:33:43
+Modo Canal:     live_inconcert
+Duración Total: 25.03s
+Habla Agente:   0.0s (0.0%)
+Habla Cliente:  25.03s (100.0%)
+Silencio:       0.0s
+========================================================================
+
+--- DIÁLOGO DE LA CONVERSACIÓN ---
+
+[CUSTOMER]: Mire, estuve revisando su propuesta pero el precio me parece excesivamente caro.

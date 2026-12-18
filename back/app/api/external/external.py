@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 import logging
 import uuid
 import time
@@ -7,9 +7,10 @@ import asyncio
 from datetime import datetime, UTC
 from typing import Optional
 
+from slowapi.errors import RateLimitExceeded
+from app.security.rate_limiting import limiter
 from app.services.audit.api_audit_service import log_api_request
 
-# Importamos la validación de API Key y las dependencias de Chat
 from app.dependencies.auth import verify_api_key
 from app.services.chat.chat_service import process_chat
 from app.dependencies.chat_deps import (
@@ -24,6 +25,11 @@ from app.dependencies.chat_deps import (
     classify_query_safely
 )
 from app.schemas.chat import ChatRequest
+from app.security.external_access import (
+    AmbiguousCampaignNameError,
+    build_external_access_context,
+    resolve_campaign_context_by_name,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -57,28 +63,31 @@ class ExternalChatRequest(BaseModel):
         ...,
         description="Mensaje de texto enviado por el usuario."
     )
-    campaign_id: Optional[str] = Field(
+    campaign_id: Optional[uuid.UUID] = Field(
         None,
-        description="ID de la campaña en OlivIA para cargar las Skills y contextos específicos."
+        description="UUID interno de una campaña autorizada en OlivIA."
     )
-    department_id: Optional[str] = Field(
+    campaign_name: Optional[str] = Field(
         None,
-        description="ID de departamento para forzar un contexto específico (opcional)."
+        min_length=1,
+        max_length=120,
+        description="Nombre de una campaña autorizada tal como aparece en OlivIA. Se ignoran mayúsculas y espacios sobrantes."
     )
     use_external_rag: Optional[bool] = Field(
         None,
         description="Permite habilitar o deshabilitar la lectura en paralelo del RAG externo configurado."
     )
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
             "example": {
                 "end_user_id": "cliente_54321",
                 "message": "Hola, ¿pueden darme información sobre mis deudas?",
-                "campaign_id": "8f7d6e5c-4b3a-2109-8765-43210fedcba9",
-                "department_id": None
+                "campaign_name": "Tigo",
             }
-        }
+        },
+    )
 
 
 async def _ensure_b2b_user_exists(
@@ -87,14 +96,7 @@ async def _ensure_b2b_user_exists(
     tenant_id: str,
     end_user_id: str,
 ) -> None:
-    """
-    Garantiza que el usuario B2B exista en auth.users antes de crear una sesión.
 
-    La tabla chat_sessions tiene una FK: user_id → auth.users(id).
-    Los usuarios externos B2B no pasan por el login de Supabase, por lo que
-    los registramos aquí de forma automática con un email ficticio estable.
-    La operación es idempotente: si el usuario ya existe, no hace nada.
-    """
     try:
         fake_email = f"b2b_{user_id}@external.olivia.internal"
 
@@ -125,7 +127,6 @@ async def _ensure_b2b_user_exists(
                 user_id, err_msg,
             )
 
-
 @router.post(
     "/chat",
     response_model=ExternalChatResponse,
@@ -136,9 +137,10 @@ async def _ensure_b2b_user_exists(
         "Requiere pasar el token en el header `X-API-Key`."
     ),
 )
+@limiter.limit("30/minute")
 async def external_chat(
-    request: ExternalChatRequest,
-    http_request: Request,
+    request: Request,
+    payload: ExternalChatRequest,
     current_tenant: dict = Depends(verify_api_key),
     llm_provider=Depends(get_llm_provider),
     memory_repo=Depends(get_memory_repo),
@@ -150,45 +152,95 @@ async def external_chat(
 ):
     request_start = time.perf_counter()
     api_key_id = str(current_tenant["id"])
-    tenant_id = str(current_tenant["id"])
+    tenant_id = current_tenant.get("tenant_id")
+    if not tenant_id:
+        raise HTTPException(
+            status_code=503,
+            detail="La API Key no tiene un tenant configurado",
+        )
+    tenant_id = str(tenant_id)
     session_id_out = None
     full_response = ""
     status_code = 500
     error_detail = None
+    internal_user_id = None
+    resolved_campaign_id = None
 
     try:
-        # Convertimos la petición externa al formato interno que espera process_chat.
-        # Los usuarios externos no tienen perfil interno, se usa el rol predeterminado.
+        if payload.campaign_id and payload.campaign_name:
+            raise HTTPException(
+                status_code=422,
+                detail="Envía campaign_id o campaign_name, no ambos",
+            )
+
         internal_request = ChatRequest(
-            message=request.message,
-            session_id=request.session_id,
+            message=payload.message,
+            session_id=payload.session_id,
             user_role="default",
-            use_external_rag=request.use_external_rag,
+            use_external_rag=payload.use_external_rag,
         )
 
-        # UUID v5 estable derivado del par (tenant_id, end_user_id).
-        # Garantiza aislamiento por tenant y continuidad de sesiones entre llamadas.
         internal_user_id = str(
-            uuid.uuid5(_B2B_NAMESPACE, f"b2b_{tenant_id}_{request.end_user_id}")
+            uuid.uuid5(_B2B_NAMESPACE, f"b2b_{tenant_id}_{payload.end_user_id}")
         )
 
-        # Registra el usuario B2B en auth.users si aún no existe,
-        # para satisfacer la FK chat_sessions.user_id → auth.users(id).
-        # Ruta: CompositeMemoryRepository → db (SupabaseMemoryRepository) → client (SupabaseClient) → admin
+        allowed_campaign_ids = current_tenant.get("allowed_campaign_ids") or []
+        agent_context = None
+        if payload.campaign_id:
+            access_context = build_external_access_context(
+                tenant_id=tenant_id,
+                user_id=internal_user_id,
+                campaign_id=payload.campaign_id,
+                allowed_campaign_ids=allowed_campaign_ids,
+            )
+            resolved_campaign_id = str(access_context["campaign_id"])
+            if campaign_repository and hasattr(campaign_repository, "get_campaign_context_by_id"):
+                agent_context = await campaign_repository.get_campaign_context_by_id(
+                    resolved_campaign_id,
+                    campaign_role="bot_externo",
+                )
+            if not agent_context:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Campaña no encontrada o inactiva",
+                )
+        elif payload.campaign_name:
+            try:
+                if campaign_repository:
+                    agent_context = await resolve_campaign_context_by_name(
+                        campaign_repository,
+                        payload.campaign_name,
+                        allowed_campaign_ids=allowed_campaign_ids,
+                    )
+            except AmbiguousCampaignNameError as exc:
+                raise HTTPException(
+                    status_code=409,
+                    detail="El nombre coincide con más de una campaña autorizada; usa campaign_id",
+                ) from exc
+            if not agent_context:
+                raise HTTPException(
+                    status_code=404,
+                    detail="No se encontró una campaña autorizada con ese nombre",
+                )
+            resolved_campaign_id = str(agent_context["campaign_id"])
+            access_context = build_external_access_context(
+                tenant_id=tenant_id,
+                user_id=internal_user_id,
+                campaign_id=resolved_campaign_id,
+                allowed_campaign_ids=allowed_campaign_ids,
+            )
+        else:
+            access_context = build_external_access_context(
+                tenant_id=tenant_id,
+                user_id=internal_user_id,
+                campaign_id=None,
+                allowed_campaign_ids=allowed_campaign_ids,
+            )
+
         supabase_admin = memory_repo.db.client.admin
         await _ensure_b2b_user_exists(
-            supabase_admin, internal_user_id, tenant_id, request.end_user_id
+            supabase_admin, internal_user_id, tenant_id, payload.end_user_id
         )
-
-        # Contexto de campaña si el integrador especifica una
-        agent_context = None
-        if request.campaign_id:
-            agent_context = {
-                "campaign_id": request.campaign_id,
-                "campaign_role": "bot_externo",
-                "campaign_name": "API Externa",
-                "campaign_data": {},
-            }
 
         resolved_external_rag = (
             external_rag_repository
@@ -196,7 +248,6 @@ async def external_chat(
             else None
         )
 
-        # Ejecutamos el motor de chat de OlivIA
         stream, model, session_id_out, rag_info = await process_chat(
             internal_request,
             llm_provider,
@@ -205,28 +256,26 @@ async def external_chat(
             document_manager=document_manager,
             intent_classifier=intent_classifier,
             rag_repository=rag_repository,
-            access_context={"tenant_id": tenant_id},
+            access_context=access_context,
             campaign_context=agent_context,
             agent_mode=bool(agent_context),
             external_rag_repository=resolved_external_rag,
             audit_channel="external_api",
         )
 
-        # Endpoint B2B síncrono: consumimos el stream y devolvemos texto completo
         full_response = ""
         async for chunk in stream:
             if chunk:
                 full_response += chunk
 
-        # Registramos la interacción si pertenece a una campaña
         if agent_context:
-            query_category = await classify_query_safely(intent_classifier, request.message)
+            query_category = await classify_query_safely(intent_classifier, payload.message)
             await log_agent_query(
                 campaign_repository,
                 user_id=internal_user_id,
                 campaign_id=agent_context["campaign_id"],
                 campaign_role=agent_context["campaign_role"],
-                query_text=request.message,
+                query_text=payload.message,
                 query_category=query_category,
                 rag_used=rag_info.get("used", False),
                 rag_sources=rag_info.get("sources", []),
@@ -240,44 +289,45 @@ async def external_chat(
             "timestamp": datetime.now(UTC).isoformat(),
         }
 
-        # Registrar en la tabla auditora (no bloqueante)
         asyncio.create_task(log_api_request(
             api_key_id=api_key_id,
             endpoint="/v1/external/chat",
             method="POST",
             status_code=status_code,
-            end_user_id=request.end_user_id,
+            end_user_id=payload.end_user_id,
             internal_user_id=internal_user_id,
-            campaign_id=request.campaign_id,
-            department_id=request.department_id,
+            campaign_id=resolved_campaign_id,
             session_id=session_id_out,
             duration_ms=int((time.perf_counter() - request_start) * 1000),
-            message_preview=request.message,
+            message_preview=payload.message,
             response_preview=full_response,
-            ip_address=http_request.client.host if http_request.client else None,
-            user_agent=http_request.headers.get("user-agent"),
+            ip_address=request.client.host if request.client else None,
+            user_agent=request.headers.get("user-agent"),
         ))
 
         return result
 
+    except RateLimitExceeded:
+        raise
+    except HTTPException:
+        raise
     except Exception as e:
         error_detail = str(e)
         logger.error(f"Error procesando chat B2B externo: {e}", exc_info=True)
 
-        # Registrar el error en auditoría también
         asyncio.create_task(log_api_request(
             api_key_id=api_key_id,
             endpoint="/v1/external/chat",
             method="POST",
             status_code=500,
-            end_user_id=request.end_user_id,
-            campaign_id=request.campaign_id,
-            department_id=request.department_id,
+            end_user_id=payload.end_user_id,
+            internal_user_id=internal_user_id,
+            campaign_id=resolved_campaign_id,
             duration_ms=int((time.perf_counter() - request_start) * 1000),
-            message_preview=request.message,
+            message_preview=payload.message,
             error_detail=error_detail,
-            ip_address=http_request.client.host if http_request.client else None,
-            user_agent=http_request.headers.get("user-agent"),
+            ip_address=request.client.host if request.client else None,
+            user_agent=request.headers.get("user-agent"),
         ))
 
         raise HTTPException(

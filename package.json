@@ -6,11 +6,12 @@
   "scripts": {
     "install:all": "npm run install:front && npm run install:back",
     "install:front": "npm install --prefix front",
-    "install:back": "powershell -ExecutionPolicy Bypass -Command \"cd back; py -m venv venv; .\\venv\\Scripts\\activate; pip install -r requirements.txt\"",
+    "install:back": "powershell -ExecutionPolicy Bypass -Command \"cd back; py -m venv venv; .\\venv\\Scripts\\activate; pip install -r requirements-dev.txt\"",
     "dev:front": "npm run dev --prefix front",
     "dev:back": "powershell -ExecutionPolicy Bypass -Command \"cd back; .\\venv\\Scripts\\activate; py -m uvicorn app.main:app\"",
     "dev": "npm run dev:front",
-    "lint:front": "npm run lint --prefix front"
+    "lint:front": "npm run lint --prefix front",
+    "test:back": "powershell -ExecutionPolicy Bypass -Command \"cd back; .\\venv\\Scripts\\activate; python -m pytest\""
   },
   "keywords": [],
   "author": "",

@@ -41,7 +41,7 @@ pide al usuario que la indique.
         "comercial", _render_config(campaign_context.get("pricing_config"))
     )
 
-    return f"""
+    base_prompt = f"""
 ## CAMPAÑA ACTIVA
 
 Campaña: {name}
@@ -67,3 +67,16 @@ campaña activa; si no aparece, indícalo en lugar de suponerlo.
 ### Configuración comercial
 {pricing}
 """
+
+    campaign_skills = campaign_context.get("campaign_skills")
+    if campaign_skills:
+        try:
+            from app.modules.campaigns.skills_router import build_campaign_skills_prompt
+
+            skills_prompt = build_campaign_skills_prompt(campaign_skills)
+            if skills_prompt:
+                base_prompt += f"\n\n{skills_prompt}\n"
+        except Exception:
+            pass
+
+    return base_prompt

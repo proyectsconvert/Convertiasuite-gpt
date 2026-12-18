@@ -1,5 +1,4 @@
 import json
-import os
 import sys
 import types
 import unittest
@@ -9,46 +8,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 BACK_DIR = Path(__file__).resolve().parent.parent
 if str(BACK_DIR) not in sys.path:
     sys.path.insert(0, str(BACK_DIR))
-
-# Stubs ligeros cuando los tests se ejecutan fuera del contenedor Docker
-for mod_name in ("httpx", "websockets", "pydantic", "pydantic_settings"):
-    if mod_name not in sys.modules:
-        m = types.ModuleType(mod_name)
-        if mod_name == "httpx":
-            m.AsyncClient = MagicMock()
-        elif mod_name == "websockets":
-            m.connect = MagicMock()
-        elif mod_name == "pydantic":
-            class _BaseModel:
-                def __init__(self, **kwargs):
-                    for k, v in kwargs.items():
-                        setattr(self, k, v)
-
-                def model_dump(self, mode=None):
-                    out = {}
-                    for k, v in self.__dict__.items():
-                        if isinstance(v, list):
-                            out[k] = [
-                                item.model_dump(mode=mode) if hasattr(item, "model_dump") else item
-                                for item in v
-                            ]
-                        elif hasattr(v, "model_dump"):
-                            out[k] = v.model_dump(mode=mode)
-                        elif mode == "json" and hasattr(v, "value"):
-                            out[k] = v.value
-                        else:
-                            out[k] = v
-                    return out
-
-            m.BaseModel = _BaseModel
-            m.Field = lambda default=..., **kwargs: default
-        elif mod_name == "pydantic_settings":
-            class _BaseSettings:
-                pass
-
-            m.BaseSettings = _BaseSettings
-            m.SettingsConfigDict = lambda **kwargs: {}
-        sys.modules[mod_name] = m
 
 from app.domain.entities.diarization import (
     DiarizationMetrics,

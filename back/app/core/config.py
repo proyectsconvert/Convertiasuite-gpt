@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     supabase_service_key: str = ""
     database_url: str = ""
     supabase_jwt_secret: str = ""
-    cors_origins: str = "http://localhost:8083,http://127.0.0.1:8083,http://localhost:8080,http://127.0.0.1:8080,http://10.130.30.40:8080"
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8083,http://127.0.0.1:8083,http://localhost:8080,http://127.0.0.1:8080,http://10.130.30.40:8080"
 
     # External Read-Only RAG (ej. API REST / pgvector de otro proyecto)
     external_rag_enabled: bool = False

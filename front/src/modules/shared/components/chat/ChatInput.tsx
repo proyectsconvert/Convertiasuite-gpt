@@ -1006,7 +1006,7 @@ export default function ChatInput({
                   uploadState === "uploading"
                     ? "Procesando..."
                     : isAgent
-                      ? "Envía un mensaje a Olivi-IA..."
+                      ? "Envía un mensaje..."
                       : enabledSkills.length > 0
                         ? "Envía un mensaje — escribe @ para usar una skill"
                         : "Envía un mensaje — activa una skill para usar @"

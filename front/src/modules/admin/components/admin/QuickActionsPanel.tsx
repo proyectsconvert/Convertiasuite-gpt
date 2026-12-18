@@ -33,8 +33,12 @@ export default function QuickActionsPanel() {
       if (res.status === "success" && res.actions) {
         setActions(res.actions);
       }
-    } catch (err: any) {
-      toast.error(err.message || "Error al cargar las acciones rápidas");
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Error al cargar las acciones rápidas",
+      );
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -83,8 +87,12 @@ export default function QuickActionsPanel() {
       }
       setIsModalOpen(false);
       fetchActions();
-    } catch (err: any) {
-      toast.error(err.message || "Error al guardar la acción rápida");
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Error al guardar la acción rápida",
+      );
       setRefreshing(false);
     }
   };
@@ -96,8 +104,8 @@ export default function QuickActionsPanel() {
       await adminApi.deleteQuickAction(id);
       toast.success("Acción rápida eliminada");
       fetchActions();
-    } catch (err: any) {
-      toast.error(err.message || "Error al eliminar");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al eliminar");
       setRefreshing(false);
     }
   };
@@ -109,8 +117,12 @@ export default function QuickActionsPanel() {
       await adminApi.updateQuickAction(action.action_id, { is_active: !action.is_active });
       toast.success(`Acción rápida ${!action.is_active ? 'activada' : 'desactivada'}`);
       fetchActions();
-    } catch (err: any) {
-      toast.error(err.message || "Error al actualizar estado");
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Error al actualizar estado",
+      );
       setRefreshing(false);
     }
   };
@@ -160,7 +172,9 @@ export default function QuickActionsPanel() {
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {actions.length > 0 ? (
           actions.map((action) => {
-            const IconComponent = (action.icon && (LucideIcons as any)[action.icon]) || Sparkles;
+            const IconComponent =
+              (action.icon && LucideIcons[action.icon as keyof typeof LucideIcons]) ||
+              Sparkles;
             return (
               <motion.div
                 key={action.action_id}

@@ -86,7 +86,9 @@ export default function WelcomeScreen({ onPromptSelect }: WelcomeScreenProps) {
       {!loading && actions.length > 0 && (
         <motion.div variants={item} className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-6 sm:mt-8 w-full max-w-[640px]">
           {actions.map((action) => {
-            const IconComponent = (action.icon && (LucideIcons as any)[action.icon]) || FileText;
+            const IconComponent =
+              (action.icon && LucideIcons[action.icon as keyof typeof LucideIcons]) ||
+              FileText;
             const gradientColor = action.color || "from-secondary to-secondary hover:from-secondary hover:to-secondary";
             const iconColorClass = action.icon_color || "text-foreground";
             return (

@@ -86,14 +86,19 @@ Plataforma empresarial integral de inteligencia artificial conversacional, gesti
 ### 1. Configuración de Variables de Entorno
 
 #### Backend (`/back/.env`)
+Use [.env.example](./.env.example) as the template and copy it to `back/.env`.
+The backend reads `SECRET_KEY`, `OLLAMA_BASE_URL`, `QWEN_TTS_URL`, and `REDIS_URL`;
+the Supabase settings below must also be filled in for database access.
 ```env
+SECRET_KEY=replace-with-a-long-random-secret
+OLLAMA_BASE_URL=http://localhost:11434
+QWEN_TTS_URL=https://your-qwen-tts-service.example
+REDIS_URL=redis://localhost:6379/0
 SUPABASE_URL=https://tu-proyecto.supabase.co
 SUPABASE_KEY=tu-anon-key
-SUPABASE_SERVICE_ROLE_KEY=tu-service-role-key
+SUPABASE_SERVICE_KEY=tu-service-role-key
 SUPABASE_JWT_SECRET=tu-jwt-secret
-REDIS_HOST=localhost
-REDIS_PORT=6379
-FRONTEND_URL=http://localhost:5173
+CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 ```
 
 #### Frontend (`/front/.env`)
@@ -130,6 +135,13 @@ npm run dev:front
 ```bash
 npm run dev:back
 # El servidor FastAPI se iniciará en http://localhost:8000 (Docs en http://localhost:8000/docs)
+```
+
+### Ejecutar pruebas backend
+`npm run install:back` instala también las dependencias de desarrollo. Después:
+```bash
+cd back
+python -m pytest
 ```
 
 ## 📜 Licencia y Derechos

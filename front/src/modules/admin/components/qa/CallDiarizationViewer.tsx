@@ -327,9 +327,10 @@ export default function CallDiarizationViewer() {
           return updated;
         });
 
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error(`Error procesando ${item.callId}:`, err);
-        const errMsg = err?.message || "Error al procesar audio";
+        const errMsg =
+          err instanceof Error ? err.message : "Error al procesar audio";
         setQueue((prev) =>
           prev.map((q) =>
             q.id === item.id ? { ...q, status: "error", error: errMsg } : q

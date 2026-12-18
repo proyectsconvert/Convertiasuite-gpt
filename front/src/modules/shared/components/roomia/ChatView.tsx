@@ -39,11 +39,6 @@ export default function InternalChatView() {
     const text = input.trim();
     if (!text) return;
 
-    let sid = currentChatId;
-
-    if (!sid && user?.id) {
-    }
-
     setInput("");
     sendMessage(text);
   };
@@ -70,10 +65,10 @@ export default function InternalChatView() {
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="truncate font-display text-sm font-bold text-foreground sm:text-base">Sala Roomia</h1>
+              <h1 className="truncate text-lg font-bold text-foreground lg:text-base">Circle by Olivia</h1>
               <span className="hidden rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-primary sm:inline-flex">Grupal</span>
             </div>
-            <p className="truncate text-xs text-muted-foreground">Conversación compartida para tu equipo</p>
+            <p className="truncate text-sm text-muted-foreground">GRUPAL · COLLABORACIÓN.</p>
           </div>
         </div>
 
@@ -96,8 +91,8 @@ export default function InternalChatView() {
               <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 text-primary shadow-[0_0_0_8px_hsl(var(--primary)/0.04)]">
                 <LucideMessageCircleReply className="h-7 w-7" />
               </div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">Roomia</p>
-              <h2 className="max-w-md font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">Pensad juntos, en un mismo lugar.</h2>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">Circle</p>
+              <h2 className="max-w-md font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">El lugar perfecto para pensar juntos.</h2>
               <p className="mt-3 max-w-lg text-sm leading-6 text-muted-foreground">Comparte ideas con tu equipo y deja que la conversación avance sin perder el contexto.</p>
               <div className="mt-6 flex flex-wrap justify-center gap-2 text-xs text-muted-foreground">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-background/70 px-3 py-1.5"><Users className="h-3.5 w-3.5 text-primary" /> Colaboración en tiempo real</span>
@@ -107,7 +102,7 @@ export default function InternalChatView() {
           ) : (
             messages.map((m, index) => {
               const isUser = m.role === "user";
-              const author = isUser ? "Tú" : m.role === "assistant" ? "Roomia" : "Sistema";
+              const author = isUser ? "Tú" : m.role === "assistant" ? "Circle" : "Sistema";
               const initials = isUser ? (user?.name?.[0] || "T").toUpperCase() : "R";
 
               return (
@@ -131,7 +126,7 @@ export default function InternalChatView() {
             <div className="flex items-start gap-3">
               <div className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-xs font-bold text-primary">R</div>
               <div className="min-w-0 flex-1 rounded-xl border border-primary/20 bg-primary/[0.04] px-3 py-2 sm:px-4">
-                <div className="mb-1 text-xs font-semibold text-primary">Roomia</div>
+                <div className="mb-1 text-xs font-semibold text-primary">Circle</div>
                 <MessageBubble message={{ id: "streaming", role: "assistant", content: streamingContent, timestamp: new Date().toISOString() }} isStreaming previousMessage={messages[messages.length - 1]} sessionId={currentChatId} />
               </div>
             </div>

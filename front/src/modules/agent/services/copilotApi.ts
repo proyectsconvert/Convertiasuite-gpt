@@ -25,6 +25,13 @@ export interface CopilotTurnResponse {
   status: string;
 }
 
+export interface CopilotHealthResponse {
+  status: string;
+  module: string;
+  deterministic_engine: boolean;
+  llm_enrichment_enabled: boolean;
+}
+
 export const copilotApi = {
   async getSuggestion(params: {
     text: string;
@@ -40,7 +47,17 @@ export const copilotApi = {
       body: JSON.stringify(params),
     });
   },
-  async checkHealth(): Promise<any> {
-    return apiFetch(`${API_URL}/v1/copilot/health`);
+  async checkHealth(): Promise<CopilotHealthResponse> {
+    return apiFetch<CopilotHealthResponse>(`${API_URL}/v1/copilot/health`);
+  },
+  async endCall(callId: string): Promise<{
+    status: string;
+    call_id: string;
+    pushed_to_speech_analytics: boolean;
+    turns_count: number;
+  }> {
+    return apiFetch(`${API_URL}/v1/copilot/calls/${encodeURIComponent(callId)}/end`, {
+      method: "POST",
+    });
   },
 };

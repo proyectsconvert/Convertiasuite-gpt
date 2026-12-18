@@ -41,8 +41,25 @@ X-API-Key: sk_live_tu_clave
 | `end_user_id` | `string` | Sí | Identificador único del usuario final en tu sistema (ej. teléfono o ID). |
 | `message` | `string` | Sí | Mensaje de texto enviado por el usuario. |
 | `session_id` | `string \| null` | No | UUID de sesión previa para continuar el hilo. Si se omite, crea uno nuevo. |
-| `campaign_id` | `string \| null` | No | ID de campaña en OlivIA para aplicar sus Skills y contexto RAG. |
-| `department_id` | `string \| null` | No | ID de departamento (opcional). |
+| `campaign_id` | `string \| null` | No | UUID interno de campaña autorizada en Olivia. |
+| `campaign_name` | `string \| null` | No | Nombre exacto de una campaña autorizada tal como aparece en Olivia. Útil cuando otra app usa un ID distinto. No se puede enviar junto con `campaign_id`. |
+| `use_external_rag` | `boolean \| null` | No | Permite habilitar o deshabilitar la consulta al RAG externo configurado. |
+
+Las campañas deben estar asignadas explícitamente a la API Key desde el panel
+Admin. `campaign_name` compara el nombre de Olivia ignorando mayúsculas y
+espacios al inicio/final o repetidos. La búsqueda se limita a las campañas
+autorizadas para esa API Key; una coincidencia ambigua devuelve `409` y una
+campaña no autorizada no se resuelve. El endpoint no acepta
+`department_id`; el alcance departamental no puede ser elegido por el cliente.
+Las API Keys existentes quedan sin campañas autorizadas después de aplicar la
+migración. Para conceder acceso a una campaña a una key existente, crea una
+nueva key seleccionando los permisos y usando el mismo `tenant_id`, y luego
+revoca la anterior. El panel muestra el `tenant_id` para poder conservarlo.
+La migración asigna un tenant nuevo a cada key existente; por ello, sus
+conversaciones previas no se continuarán con los `session_id` antiguos.
+
+Antes de desplegar esta versión, ejecutar
+`back/migrations/20261217_api_key_rag_grants.sql` en Supabase.
 
 **Ejemplo Request:**
 ```bash
@@ -52,7 +69,7 @@ curl -X POST "http://localhost:8000/v1/external/chat" \
   -d '{
     "end_user_id": "cliente_54321",
     "message": "Hola, ¿pueden darme información sobre mis planes?",
-    "campaign_id": "8f7d6e5c-4b3a-2109-8765-43210fedcba9"
+    "campaign_name": "Tigo"
   }'
 ```
 

@@ -58,15 +58,7 @@ async def diarize_call_enpoint(
 
     # Instanciamos el servicio de caché
     cache_service = AudioCacheService(redis_client=redis_client)
-
-    # NOTA: Descomentar para producción tras finalizar pruebas con este audio
-    # cached_result = await cache_service.get_cached_diarization(audio_bytes)
-    # if cached_result:
-    #     if call_id and not cached_result.call_id:
-    #         cached_result.call_id = call_id
-    #     return cached_result
-
-    # Procesar la diarización
+    
     try:
         t_total_start = time.perf_counter()
         diarization_service = DiarizationService(agent_channel=agent_channel)

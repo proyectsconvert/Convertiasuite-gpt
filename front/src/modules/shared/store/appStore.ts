@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
 
 import { SessionSummary, authApi, ChatMessage, type DocumentArtifact, setTokenRefreshListener, documentsApi, clearSession, type Skill } from "@/modules/shared/services/api";
 import { extractAllArtifacts } from "@/lib/artifact-utils";
+import type { CopilotSuggestion } from "@/modules/agent/services/copilotApi";
 
 export type AppView =
   | "landing"
@@ -22,6 +23,8 @@ export interface User {
   role: string;
   area?: string;
   functional_role?: string;
+  campaign_id?: string;
+  campaign_name?: string;
   plan: "free" | "pro" | "enterprise";
   avatar?: string;
 }
@@ -76,12 +79,12 @@ interface AppState {
   oliviaSessionId: string | null;
   inCall: boolean;
   activeInteractionId: string | null;
-  copilotSuggestion: any | null;
+  copilotSuggestion: CopilotSuggestion | null;
   setOliviaWidgetOpen: (open: boolean) => void;
   toggleOliviaWidget: () => void;
   setOliviaSessionId: (id: string | null) => void;
   setInCall: (inCall: boolean, interactionId?: string | null) => void;
-  setCopilotSuggestion: (suggestion: any | null) => void;
+  setCopilotSuggestion: (suggestion: CopilotSuggestion | null) => void;
   clearCopilot: () => void;
 
   /* Actions */
@@ -416,6 +419,8 @@ export const useAppStore = create<AppState>()(
               area: response.user.area,
               functional_role:
                 response.user.functional_role,
+              campaign_id: response.user.campaign_id,
+              campaign_name: response.user.campaign_name,
               plan: "free",
             },
             accessToken:

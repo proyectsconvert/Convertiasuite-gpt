@@ -5,7 +5,9 @@ from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconn
 from pydantic import BaseModel, Field
 import json
 from app.api.copilot.copilot_ws import copilot_ws_manager
+from app.domain.services.engine import calculate_risk_delta
 from app.domain.services.suggestion_engine import SuggestionEngine
+from app.infra.clients.ollama_client import OllamaClient
 from app.services.audio.calls.speech_analytics_service import SpeechAnalyticsService
 
 logger = logging.getLogger("olivia.api.copilot")
@@ -15,8 +17,20 @@ router = APIRouter(
     tags=["copilot"],
 )
 
-# Instancia singleton del motor de sugerencias
-_engine = SuggestionEngine()
+# Instancia singleton del motor de sugerencias con cliente LLM
+_engine: Optional[SuggestionEngine] = None
+
+
+def _get_engine() -> SuggestionEngine:
+    global _engine
+    if _engine is None:
+        try:
+            ollama_client = OllamaClient()
+        except Exception as e:
+            logger.warning("No se pudo inicializar OllamaClient para copiloto, usando modo determinístico: %s", e)
+            ollama_client = None
+        _engine = SuggestionEngine(ollama_client=ollama_client)
+    return _engine
 
 
 class CopilotTurnRequest(BaseModel):
@@ -53,11 +67,12 @@ class CopilotTurnResponse(BaseModel):
 
 @router.get("/health")
 async def copilot_health():
+    engine = _get_engine()
     return {
         "status": "healthy",
         "module": "copilot_suggestion_engine",
         "deterministic_engine": True,
-        "llm_enrichment_enabled": True,
+        "llm_enrichment_enabled": engine.ollama_client is not None,
     }
 
 
@@ -75,13 +90,18 @@ async def evaluate_copilot_turn(req: CopilotTurnRequest):
     )
 
     try:
-        event = await _engine.evaluate_turn(
+        risk_delta, interest_delta = calculate_risk_delta([req.text])
+        updated_risk = req.accumulated_risk + risk_delta
+        updated_interest = req.accumulated_interest + interest_delta
+
+        engine = _get_engine()
+        event = await engine.evaluate_turn(
             text=req.text,
             text_window=window,
             call_id=req.call_id,
             campaign_id=req.campaign_id,
-            accumulated_risk=req.accumulated_risk,
-            accumulated_interest=req.accumulated_interest,
+            accumulated_risk=updated_risk,
+            accumulated_interest=updated_interest,
         )
 
         latency_ms = (time.perf_counter() - t0) * 1000.0
@@ -90,8 +110,8 @@ async def evaluate_copilot_turn(req: CopilotTurnRequest):
             return CopilotTurnResponse(
                 has_suggestion=False,
                 suggestion=None,
-                accumulated_risk=req.accumulated_risk,
-                accumulated_interest=req.accumulated_interest,
+                accumulated_risk=updated_risk,
+                accumulated_interest=updated_interest,
             )
 
         payload = event["payload"]
@@ -112,8 +132,8 @@ async def evaluate_copilot_turn(req: CopilotTurnRequest):
         return CopilotTurnResponse(
             has_suggestion=True,
             suggestion=suggestion_data,
-            accumulated_risk=req.accumulated_risk,
-            accumulated_interest=req.accumulated_interest,
+            accumulated_risk=updated_risk,
+            accumulated_interest=updated_interest,
         )
 
     except Exception as e:
@@ -143,7 +163,6 @@ async def copilot_websocket_endpoint(websocket: WebSocket):
 
 @router.post("/calls/{call_id}/end")
 async def end_copilot_call(call_id: str):
-    """Finaliza una llamada activa de copiloto, genera su archivo .txt y hace push a Speech Analytics."""
     result = await SpeechAnalyticsService.finalize_live_call(call_id)
     return {
         "status": "call_ended",

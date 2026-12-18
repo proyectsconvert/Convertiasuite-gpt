@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
@@ -39,7 +39,13 @@ import {
   Bar,
   Legend,
 } from "recharts";
-import { adminApi, authApi, AdminMetricsResponse, UserMetric } from "@/modules/shared/services/api";
+import {
+  adminApi,
+  authApi,
+  AdminMetricsResponse,
+  CallCenterMetricsResponse,
+  UserMetric,
+} from "@/modules/shared/services/api";
 import { toast } from "sonner";
 import { normalizePosition } from "@/lib/utils";
 import { ComboboxSelect } from "@/modules/shared/components/ui/combobox-select";
@@ -82,7 +88,7 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [data, setData] = useState<AdminMetricsResponse | null>(null);
-  const [ccData, setCcData] = useState<any>(null);
+  const [ccData, setCcData] = useState<CallCenterMetricsResponse | null>(null);
 
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [selectedUserId, setSelectedUserId] = useState<string>("");
@@ -136,9 +142,23 @@ export default function AdminDashboard() {
 
       if (res.temp_password) {
         const credMsg = `✅ Usuario creado exitosamente.\n\n⚠️ El servidor de correo no está configurado, así que NO se envió ningún email.\n\nComparte estas credenciales de forma segura:\n\n📧 Correo: ${res.email}\n🔑 Contraseña temporal: ${res.temp_password}\n\nEl usuario debe cambiar su contraseña al iniciar sesión.`;
-        navigator.clipboard?.writeText(`Correo: ${res.email}\nContraseña temporal: ${res.temp_password}`).catch(() => { });
+        let credentialsCopied = false;
+        if (navigator.clipboard) {
+          try {
+            await navigator.clipboard.writeText(
+              `Correo: ${res.email}\nContraseña temporal: ${res.temp_password}`,
+            );
+            credentialsCopied = true;
+          } catch (clipboardError) {
+            console.warn("No se pudieron copiar las credenciales:", clipboardError);
+          }
+        }
         alert(credMsg);
-        toast.success("Usuario creado. Credenciales copiadas al portapapeles.");
+        toast.success(
+          credentialsCopied
+            ? "Usuario creado. Credenciales copiadas al portapapeles."
+            : "Usuario creado. Consulta el mensaje para compartir las credenciales.",
+        );
       } else {
         toast.success(res.message || "Operación realizada exitosamente.");
       }
@@ -158,16 +178,19 @@ export default function AdminDashboard() {
       setIsCustomArea(false);
 
       // Refrescar tabla
-      fetchMetrics(true);
-    } catch (err: any) {
+      void fetchMetrics(true);
+    } catch (err: unknown) {
       console.error(err);
-      let msg = err.message || "Error al procesar la invitación del usuario.";
+      const errorMessage = err instanceof Error ? err.message : "";
+      let msg = errorMessage || "Error al procesar la invitación del usuario.";
       if (msg.includes("HTTP ") && msg.includes("{")) {
         try {
           const jsonStart = msg.indexOf("{");
           const parsed = JSON.parse(msg.slice(jsonStart));
           if (parsed.detail) msg = typeof parsed.detail === "string" ? parsed.detail : JSON.stringify(parsed.detail);
-        } catch (_) { }
+        } catch (parseError) {
+          console.warn("No se pudo interpretar el error de invitación:", parseError);
+        }
       }
       toast.error(msg);
     } finally {
@@ -175,7 +198,7 @@ export default function AdminDashboard() {
     }
   };
 
-  const fetchMetrics = async (showRefreshToast = false) => {
+  const fetchMetrics = useCallback(async (showRefreshToast = false) => {
     if (showRefreshToast) setRefreshing(true);
     else setLoading(true);
 
@@ -186,22 +209,25 @@ export default function AdminDashboard() {
       ]);
       setData(metricsRes);
       setCcData(ccRes);
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Error loading metrics:", error);
       let msg = "Error al cargar las métricas del servidor";
-      if (error?.message) {
-        if (error.message.includes("403")) {
+      const errorMessage = error instanceof Error ? error.message : "";
+      if (errorMessage) {
+        if (errorMessage.includes("403")) {
           msg = "No tienes permisos de administrador para acceder a las métricas.";
-        } else if (error.message.includes("401")) {
+        } else if (errorMessage.includes("401")) {
           msg = "Sesión no válida o expirada. Por favor inicie sesión de nuevo.";
-        } else if (error.message.includes("HTTP ")) {
+        } else if (errorMessage.includes("HTTP ")) {
           try {
-            const jsonIdx = error.message.indexOf("{");
+            const jsonIdx = errorMessage.indexOf("{");
             if (jsonIdx !== -1) {
-              const parsed = JSON.parse(error.message.substring(jsonIdx));
+              const parsed = JSON.parse(errorMessage.substring(jsonIdx));
               if (parsed.detail) msg = typeof parsed.detail === "string" ? parsed.detail : JSON.stringify(parsed.detail);
             }
-          } catch (_) { }
+          } catch (parseError) {
+            console.warn("No se pudo interpretar el error de métricas:", parseError);
+          }
         }
       }
       toast.error(msg);
@@ -209,11 +235,11 @@ export default function AdminDashboard() {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [days, selectedUserId]);
 
   useEffect(() => {
-    fetchMetrics();
-  }, [days, selectedUserId]);
+    void fetchMetrics();
+  }, [fetchMetrics]);
 
   // Handle table sorting
   const handleSort = (field: keyof UserMetric) => {
@@ -773,7 +799,7 @@ export default function AdminDashboard() {
               </div>
               <div className="space-y-3 mt-4">
                 {ccData.top_objections?.length > 0 ? (
-                  ccData.top_objections.map((obj: any, idx: number) => (
+                  ccData.top_objections.map((obj, idx) => (
                     <div key={idx} className="flex items-center justify-between p-3 rounded-xl border border-border/40 bg-secondary/20">
                       <div className="flex items-center gap-3 overflow-hidden pr-4">
                         <div className="w-6 h-6 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-bold shrink-0">
@@ -813,7 +839,7 @@ export default function AdminDashboard() {
                       <YAxis type="category" dataKey="label" width={100} fontSize={10} tickLine={false} tick={{ fill: "var(--color-muted-foreground, #999)" }} />
                       <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "var(--color-secondary, rgba(0,0,0,0.05))" }} />
                       <Bar dataKey="count" name="Consultas" fill="#5bb8b5" radius={[0, 4, 4, 0]} barSize={20}>
-                        {ccData.by_category.map((entry: any, index: number) => (
+                        {ccData.by_category.map((entry, index) => (
                           <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                         ))}
                       </Bar>

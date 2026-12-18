@@ -1,126 +1,8 @@
-import os
-import sys
-import types
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-
-
-def _install_test_stubs():
-    """Instala stubs mínimos solo cuando faltan dependencias en el entorno local."""
-    if "httpx" not in sys.modules:
-        fake_httpx = types.ModuleType("httpx")
-
-        class FakeTimeoutException(Exception):
-            pass
-
-        class FakeTimeout:
-            def __init__(self, *args, **kwargs):
-                pass
-
-        class FakeLimits:
-            def __init__(self, *args, **kwargs):
-                pass
-
-        class FakeAsyncClient:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            async def post(self, *args, **kwargs):
-                raise NotImplementedError
-
-            async def aclose(self):
-                pass
-
-        fake_httpx.TimeoutException = FakeTimeoutException
-        fake_httpx.Timeout = FakeTimeout
-        fake_httpx.Limits = FakeLimits
-        fake_httpx.AsyncClient = FakeAsyncClient
-        sys.modules["httpx"] = fake_httpx
-
-    if "app.rag.embending" not in sys.modules:
-        try:
-            import app.rag.embending  # noqa: F401
-        except Exception:
-            fake_emb = types.ModuleType("app.rag.embending")
-
-            async def _fake_embed_text(text: str):
-                return [0.1, 0.2, 0.3]
-
-            fake_emb.embed_text = _fake_embed_text
-            sys.modules["app.rag.embending"] = fake_emb
-
-    if "app.infra.clients.supabase_client" not in sys.modules:
-        try:
-            import app.infra.clients.supabase_client  # noqa: F401
-        except Exception:
-            fake_supa = types.ModuleType("app.infra.clients.supabase_client")
-
-            class FakeSupabaseClient:
-                def __init__(self):
-                    self.admin = MagicMock()
-                    self.db = self.admin
-
-            fake_supa.SupabaseClient = FakeSupabaseClient
-            sys.modules["app.infra.clients.supabase_client"] = fake_supa
-
-    if "pydantic" not in sys.modules:
-        fake_pydantic = types.ModuleType("pydantic")
-
-        class FakeBaseModel:
-            def __init__(self, **kwargs):
-                for k, v in kwargs.items():
-                    setattr(self, k, v)
-
-        def fake_field(default=None, **kwargs):
-            return default
-
-        fake_pydantic.BaseModel = FakeBaseModel
-        fake_pydantic.Field = fake_field
-        sys.modules["pydantic"] = fake_pydantic
-
-    if "pydantic_settings" not in sys.modules:
-        fake_ps = types.ModuleType("pydantic_settings")
-        fake_ps.BaseSettings = object
-        fake_ps.SettingsConfigDict = lambda **kwargs: {}
-        sys.modules["pydantic_settings"] = fake_ps
-
-    if "app.services.documents.document_generation.document_generator" not in sys.modules:
-        try:
-            import app.services.documents.document_generation.document_generator  # noqa: F401
-        except Exception:
-            fake_dg_pkg = types.ModuleType("app.services.documents.document_generation")
-            fake_dg_mod = types.ModuleType("app.services.documents.document_generation.document_generator")
-            fake_dg_mod.DocumentGenerator = MagicMock
-            fake_dg_pkg.DocumentGenerator = MagicMock
-            sys.modules["app.services.documents.document_generation"] = fake_dg_pkg
-            sys.modules["app.services.documents.document_generation.document_generator"] = fake_dg_mod
-
-    if "app.services.documents.document_processing.document_manager" not in sys.modules:
-        try:
-            import app.services.documents.document_processing.document_manager  # noqa: F401
-        except Exception:
-            fake_dm_mod = types.ModuleType("app.services.documents.document_processing.document_manager")
-            fake_dm_mod.DocumentManager = MagicMock
-            fake_cp_mod = types.ModuleType("app.services.documents.document_processing.chunk_processor")
-            fake_cp_mod.needs_chunking = lambda text: False
-            sys.modules["app.services.documents.document_processing.document_manager"] = fake_dm_mod
-            sys.modules["app.services.documents.document_processing.chunk_processor"] = fake_cp_mod
-
-    if "app.services.chat.storage_service" not in sys.modules:
-        try:
-            import app.services.chat.storage_service  # noqa: F401
-        except Exception:
-            fake_storage = types.ModuleType("app.services.chat.storage_service")
-            fake_storage.upload_file_to_supabase = AsyncMock(return_value=None)
-            sys.modules["app.services.chat.storage_service"] = fake_storage
-
-
-_install_test_stubs()
-
-import httpx  # noqa: E402
+import httpx
 from app.rag.external_rag_repository import (  # noqa: E402
     ExternalRagConfig,
     ExternalRagRepository,
@@ -485,14 +367,18 @@ class TestParallelChatServiceIntegration(unittest.IsolatedAsyncioTestCase):
             use_external_rag=True,
         )
 
-        stream, _model, _sid, rag_info = await process_chat(
-            req,
-            llm_provider,
-            memory_repo,
-            user_id="11111111-1111-1111-1111-111111111111",
-            rag_repository=olivia_rag,
-            external_rag_repository=ext_repo,
-        )
+        with patch(
+            "app.services.chat.chat_service.embed_text",
+            new=AsyncMock(return_value=[0.1, 0.2, 0.3]),
+        ):
+            stream, _model, _sid, rag_info = await process_chat(
+                req,
+                llm_provider,
+                memory_repo,
+                user_id="11111111-1111-1111-1111-111111111111",
+                rag_repository=olivia_rag,
+                external_rag_repository=ext_repo,
+            )
         chunks = [c async for c in stream]
 
         self.assertTrue(chunks)

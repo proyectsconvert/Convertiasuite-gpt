@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from uuid import UUID
 import logging
 import secrets
 from app.dependencies.auth import require_admin
@@ -15,6 +16,8 @@ router = APIRouter(
 
 class CreateApiKeyRequest(BaseModel):
     client_name: str
+    tenant_id: UUID | None = None
+    allowed_campaign_ids: list[UUID] = Field(default_factory=list)
 
 @router.get("")
 async def get_api_keys(current_user: dict = Depends(require_admin)):
@@ -22,7 +25,10 @@ async def get_api_keys(current_user: dict = Depends(require_admin)):
         supabase = SupabaseClient().admin
         res = await asyncio.to_thread(
             lambda: supabase.table("api_keys")
-            .select("id, client_name, is_active, created_at")
+            .select(
+                "id, client_name, is_active, created_at, tenant_id, "
+                "allowed_campaign_ids"
+            )
             .order("created_at", desc=True)
             .execute()
         )
@@ -42,8 +48,34 @@ async def create_api_key(body: CreateApiKeyRequest, current_user: dict = Depends
         data = {
             "api_key": raw_key,
             "client_name": body.client_name,
-            "is_active": True
+            "is_active": True,
+            "allowed_campaign_ids": [
+                str(campaign_id) for campaign_id in body.allowed_campaign_ids
+            ],
         }
+        if body.tenant_id:
+            data["tenant_id"] = str(body.tenant_id)
+
+        if body.allowed_campaign_ids:
+            campaign_ids = list(dict.fromkeys(
+                str(campaign_id) for campaign_id in body.allowed_campaign_ids
+            ))
+            campaign_res = await asyncio.to_thread(
+                lambda: supabase.table("campaigns")
+                .select("campaign_id")
+                .in_("campaign_id", campaign_ids)
+                .eq("is_active", True)
+                .execute()
+            )
+            active_ids = {
+                str(row["campaign_id"]) for row in (campaign_res.data or [])
+            }
+            if active_ids != set(campaign_ids):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Una o más campañas no existen o están inactivas",
+                )
+            data["allowed_campaign_ids"] = campaign_ids
         
         res = await asyncio.to_thread(
             lambda: supabase.table("api_keys").insert(data).execute()
@@ -61,9 +93,13 @@ async def create_api_key(body: CreateApiKeyRequest, current_user: dict = Depends
                 "id": new_key["id"],
                 "api_key": raw_key,  # ¡Mostrar esto en la UI para que el usuario lo copie!
                 "client_name": new_key["client_name"],
+                "tenant_id": new_key["tenant_id"],
+                "allowed_campaign_ids": new_key.get("allowed_campaign_ids", []),
                 "created_at": new_key["created_at"]
             }
         }
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error creating api key: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Error creando API Key")

@@ -37,10 +37,6 @@ def get_external_rag_repository(request: Request) -> IExternalRagRepository | No
 
 
 def get_campaign_repository(request: Request):
-    """
-    Repositorio para consultar membresías de campaña (campaign_members)
-    y registrar logs de queries de agente (agent_query_logs).
-    """
     return getattr(request.app.state, "campaign_repository", None)
 
 
@@ -48,10 +44,7 @@ async def resolve_user_access_context(
     user_id: str,
     campaign_repository,
 ) -> dict:
-    """
-    Arma el contexto mínimo de acceso para el RAG a partir de los
-    datos de perfil y campaña del usuario autenticado.
-    """
+
     if campaign_repository is None:
         return {"user_id": user_id}
 
@@ -79,9 +72,14 @@ async def resolve_agent_context(
         return None
 
     return {
+        "has_active_campaign": True,
         "campaign_id": membership["campaign_id"],
         "campaign_role": membership.get("role", "agente"),
         "campaign_name": membership.get("campaign_name"),
+        "tracking_format": membership.get("tracking_format") or {},
+        "pricing_config": membership.get("pricing_config") or {},
+        "platform_config": membership.get("platform_config") or {},
+        "campaign_skills": membership.get("campaign_skills") or [],
         "campaign_data": membership.get("campaign_data", {}),
     }
 
